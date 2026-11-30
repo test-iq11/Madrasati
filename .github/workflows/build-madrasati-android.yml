@@ -1,5 +1,5 @@
 name: Build Madrasati Android
-run-name: Madrasati ${{ inputs.version || '1.4.3' }}+${{ inputs.version_code || '34' }}
+run-name: Madrasati ${{ inputs.version || '1.4.4' }}+${{ inputs.version_code || '35' }}
 
 on:
   workflow_dispatch:
@@ -42,9 +42,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     env:
-      EXPECTED_PROJECT_VERSION: '1.4.3+34'
-      REQUEST_VERSION: ${{ inputs.version || '1.4.3' }}
-      REQUEST_CODE: ${{ inputs.version_code || '34' }}
+      EXPECTED_PROJECT_VERSION: '1.4.4+35'
+      REQUEST_VERSION: ${{ inputs.version || '1.4.4' }}
+      REQUEST_CODE: ${{ inputs.version_code || '35' }}
       ADMIN_DESIGN_REPO: ${{ github.repository }}
       ADMIN_DESIGN_BRANCH: ${{ github.ref_name }}
       FLUTTER_VERSION: '3.50.0'
@@ -54,6 +54,8 @@ jobs:
       LIBRARY_BRANCH: ${{ vars.LIBRARY_BRANCH || 'main' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Locate, verify and extract the uploaded source ZIP
         shell: bash
@@ -90,7 +92,7 @@ jobs:
               raise SystemExit(
                   'ERROR: No ZIP file in repository ROOT. On GitHub open the '
                   'repository > Add file > Upload files, choose '
-                  'madrasati-flutter-v1.4.3.zip, then Commit changes. '
+                  'madrasati-flutter-v1.4.4.zip, then Commit changes. '
                   'Do not unzip it or put it inside a folder.')
           print('ZIP files found:', ', '.join(p.name for p in archives))
           expected_version = os.environ['EXPECTED_PROJECT_VERSION']
@@ -391,9 +393,10 @@ jobs:
           fi
           [[ "$REQUEST_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           [[ "$REQUEST_CODE" =~ ^[1-9][0-9]{0,9}$ ]] || exit 1
-          (( REQUEST_CODE >= 34 && REQUEST_CODE <= 2100000000 )) || exit 1
+          (( REQUEST_CODE >= 35 && REQUEST_CODE <= 2100000000 )) || exit 1
           flutter build apk --release --no-pub \
             --build-name="$REQUEST_VERSION" --build-number="$REQUEST_CODE" \
+            --dart-define="APP_BUILD_CODE=$REQUEST_CODE" \
             --dart-define="ADMIN_DESIGN_REPO=$ADMIN_DESIGN_REPO" \
             --dart-define="ADMIN_DESIGN_BRANCH=$ADMIN_DESIGN_BRANCH" \
             --dart-define="LIBRARY_OWNER=$LIBRARY_OWNER" \
@@ -460,8 +463,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/deliverables"
-          cp "$PROJECT_DIR/build/app/outputs/flutter-apk/app-release.apk" "$RUNNER_TEMP/deliverables/Madrasati-v1.4.3.apk"
-          cp "$PROJECT_ARCHIVE" "$RUNNER_TEMP/deliverables/madrasati-flutter-v1.4.3.zip"
+          cp "$PROJECT_DIR/build/app/outputs/flutter-apk/app-release.apk" "$RUNNER_TEMP/deliverables/Madrasati-v1.4.4.apk"
+          cp "$PROJECT_ARCHIVE" "$RUNNER_TEMP/deliverables/madrasati-flutter-v1.4.4.zip"
           cp "$RUNNER_TEMP/madrasati-apk-info.txt" "$RUNNER_TEMP/deliverables/"
           cp "$RUNNER_TEMP/madrasati-signing.txt" "$RUNNER_TEMP/deliverables/"
           cp "$PROJECT_DIR/pubspec.lock" "$RUNNER_TEMP/deliverables/resolved-pubspec.lock"
@@ -479,13 +482,13 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: madrasati-v1.4.3-failure-logs
+          name: madrasati-v1.4.4-failure-logs
           path: ${{ runner.temp }}/madrasati-ci-logs/
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
-          name: madrasati-v1.4.3-android
+          name: madrasati-v1.4.4-android
           path: ${{ runner.temp }}/deliverables/
           if-no-files-found: error
 
@@ -496,12 +499,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: madrasati-v1.4.3-android
+          name: madrasati-v1.4.4-android
           path: artifacts
       - name: Prepare reference images and emulator acceleration
         run: |
           mkdir -p captures
-          unzip -p artifacts/madrasati-flutter-v1.4.3.zip ci/visual_reference.html > reference.html
+          unzip -p artifacts/madrasati-flutter-v1.4.4.zip ci/visual_reference.html > reference.html
           for width in 360 412; do
             google-chrome --headless --disable-gpu --no-sandbox --hide-scrollbars --virtual-time-budget=3000 --window-size="$width,800" --screenshot="captures/reference-$width.png" "file://$PWD/reference.html"
           done
@@ -515,10 +518,52 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
-            adb install -r artifacts/Madrasati-v1.4.3.apk
+            adb install -r artifacts/Madrasati-v1.4.4.apk
             adb shell wm density 160
             for width in 360 412; do for mode in no yes; do adb shell wm size "${width}x800"; adb shell cmd uimode night "$mode"; adb shell am force-stop iq.madrasati.school; adb shell monkey -p iq.madrasati.school 1; sleep 6; adb shell pidof iq.madrasati.school || exit 1; adb exec-out screencap -p > "captures/flutter-$width-$mode.png"; done; done
       - uses: actions/upload-artifact@v4
         with:
-          name: madrasati-v1.4.3-screen-comparison
+          name: madrasati-v1.4.4-screen-comparison
           path: captures/
+
+  draft-release:
+    needs: [android, android-install]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: madrasati-v1.4.4-android
+          path: artifacts
+      - name: Stage signed release after all tests
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGNER: ${{ secrets.MADRASATI_SIGNER_SHA256 }}
+          VERSION: ${{ inputs.version || '1.4.4' }}
+          CODE: ${{ inputs.version_code || '35' }}
+          NOTES: ${{ inputs.notes }}
+          REQUIRED: ${{ inputs.required_update }}
+          DIST: ${{ inputs.distribution_repo }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SIGNER" ]]; then
+            echo '::warning::No trusted signer SHA-256 configured; no publishable release is created.'
+            exit 0
+          fi
+          if [[ -n "$DIST" && "$DIST" != "$GITHUB_REPOSITORY" ]]; then
+            echo '::error::This workflow stages releases only in the source repository. Leave distribution empty.'
+            exit 1
+          fi
+          ACTUAL=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' artifacts/madrasati-signing.txt | head -1)
+          [[ "${ACTUAL,,}" == "${SIGNER,,}" ]] || { echo '::error::APK signer differs from trusted signer'; exit 1; }
+          cp artifacts/Madrasati-v1.4.4.apk app-release.apk
+          python3 - <<'PYUPDATE'
+          import os, json, hashlib
+          from pathlib import Path
+          v=os.environ['VERSION']; c=int(os.environ['CODE']); tag=f'v{v}+{c}'
+          body={'schema':1,'package':'iq.madrasati.school','version':v,'versionCode':c,'requiredRequested':os.environ.get('REQUIRED')=='true','notes':os.environ.get('NOTES',''),'sha256':hashlib.sha256(Path('app-release.apk').read_bytes()).hexdigest(),'apkUrl':f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{tag}/app-release.apk"}
+          Path('update.json').write_text(json.dumps(body,ensure_ascii=False))
+          PYUPDATE
+          gh release create "v$VERSION+$CODE" app-release.apk update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "Madrasati $VERSION+$CODE" --notes "$NOTES"
