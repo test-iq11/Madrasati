@@ -22,12 +22,12 @@ class ManagerLocalDesign {
     final doc=jsonDecode(raw);
     if(doc is! Map)throw const FormatException('ملف تصميم غير صالح');
     allowed(doc,top,'التصميم');
-    // Existing native renderer accepts legacy custom pages, not Studio
-    // advanced forms and automation metadata.
+    // Custom pages may use the bounded save workflow, not arbitrary Studio
+    // advanced forms, relationships, or executable metadata.
     void scan(Object? value){
       if(value is Map){
         for(final e in value.entries){
-          if({'beforeSaveWorkflow','condition','formula','relations','rules','events','printTemplate','advancedForms','elementAppearance','actions'}.contains(e.key)&&populated(e.value)){
+          if({'condition','formula','relations','rules','events','printTemplate','advancedForms','elementAppearance','actions'}.contains(e.key)&&populated(e.value)){
             throw FormatException('محرك غير مدعوم: '+e.key.toString());
           }
           scan(e.value);
