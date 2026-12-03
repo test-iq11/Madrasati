@@ -73,6 +73,27 @@ replace(p,'_action(context,FunctionConfig(widget.design).label(e.$1,e.$2),e.$3,e
         "StudioElement(id:'native/schoolTools/'+e.$1,child:_action(context,FunctionConfig(widget.design).label(e.$1,e.$2),e.$3,e.$4,e.$5)),")
 replace(p,"FilledButton.icon(onPressed: _addTask, icon: const Icon(Icons.add, size: 17),\n            label: const Text('مهمة جديدة')),",
         "StudioElement(id:'native/schoolTools/addTask',child:FilledButton.icon(onPressed: _addTask, icon: const Icon(Icons.add, size: 17),\n            label: const Text('مهمة جديدة'))),")
+# Sajli: shared search and original profile action.
+p='modules/sajli/lib/main.dart';imp(p)
+replace(p,"  Widget searchBox() => TextField(","  Widget searchBox() => StudioElement(id:'native/records/search',child:TextField(")
+replace(p,"      hintText: 'بحث عن تلميذ',\n    ),\n  );","      hintText: 'بحث عن تلميذ',\n    ),\n  ));")
+replace(p,"  }) => IconButton(\n    key: ValueKey('${insideCard ? 'follow-profile' : 'profile'}-${id(s)}'),","  }) => StudioElement(id:insideCard?'native/records/followProfile':'native/records/profile',child:IconButton(\n    key: ValueKey('${insideCard ? 'follow-profile' : 'profile'}-${id(s)}'),")
+replace(p,"    onPressed: () => studentProfile(context, s),\n  );","    onPressed: () => studentProfile(context, s),\n  ));")
+replace(p,"    return DropdownButtonFormField<T>(\n      key: ValueKey('$title/$value/${items.map((e) => e.key).join('/')}'),","    return StudioElement(id:StudioRuntime.roleId('records','select',title),child:DropdownButtonFormField<T>(\n      key: ValueKey('$title/$value/${items.map((e) => e.key).join('/')}'),")
+replace(p,"        if (v != null) onChange(v);\n      },\n    );\n  }","        if (v != null) onChange(v);\n      },\n    ));\n  }")
+# Curriculum cards and PDF actions use the Manager's original stable role IDs.
+p='modules/library/lib/user/user_library_app.dart';imp(p)
+replace(p,"    VoidCallback action,\n  ) => Card(","    VoidCallback action,\n  ) => StudioElement(id:symbol==Icons.download_outlined?'native/library/downloads':'native/library/review',child:Card(")
+replace(p,"  );\n\n  Widget _iconTile(IconData symbol","  ));\n\n  Widget _iconTile(IconData symbol")
+replace(p,"return _catalogCard(LibraryCatalog.name(stage),'${grades.length} صفوف · $books كتب',","return StudioElement(id:'native/library/stage',child:_catalogCard(LibraryCatalog.name(stage),'${grades.length} صفوف · $books كتب',")
+replace(p,"header?null:()=>_go('grades',stageId:id),description:stage['description']?.toString());","header?null:()=>_go('grades',stageId:id),description:stage['description']?.toString()));")
+replace(p,"return _catalogCard(LibraryCatalog.name(grade),'${subjects.length} مواد · $books كتب',","return StudioElement(id:'native/library/grade',child:_catalogCard(LibraryCatalog.name(grade),'${subjects.length} مواد · $books كتب',")
+replace(p,"_gradeSymbol(grade),_color(grade['color']),()=>_go('subjects',stageId:_stageId,gradeId:id));","_gradeSymbol(grade),_color(grade['color']),()=>_go('subjects',stageId:_stageId,gradeId:id)));")
+replace(p,"_catalogCard(LibraryCatalog.name(subject),'${_visibleBooks(subjectId:subject['id'].toString()).length} كتب',","StudioElement(id:'native/library/subject',child:_catalogCard(LibraryCatalog.name(subject),'${_visibleBooks(subjectId:subject['id'].toString()).length} كتب',")
+replace(p,"()=>_go('books',stageId:_stageId,gradeId:_gradeId,subjectId:subject['id'].toString()))]),","()=>_go('books',stageId:_stageId,gradeId:_gradeId,subjectId:subject['id'].toString())))]),")
+replace(p,"Expanded(child: FilledButton(style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4), backgroundColor: const Color(0xff336f9b), minimumSize: const Size(0, 32)), onPressed: () => _read(book), child: const Text('قراءة', style: TextStyle(fontSize: 11))))","Expanded(child: StudioElement(id:'native/library/readBook',child:FilledButton(style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4), backgroundColor: const Color(0xff336f9b), minimumSize: const Size(0, 32)), onPressed: () => _read(book), child: const Text('قراءة', style: TextStyle(fontSize: 11)))))")
+replace(p,"Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4), minimumSize: const Size(0, 32)), onPressed: valid ? () => _download(book) : null, child: const Text('حفظ', style: TextStyle(fontSize: 11))))","Expanded(child: StudioElement(id:'native/library/downloadBook',child:OutlinedButton(style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4), minimumSize: const Size(0, 32)), onPressed: valid ? () => _download(book) : null, child: const Text('حفظ', style: TextStyle(fontSize: 11)))))")
+
 # Exact shared runtime and tests.
 pending['modules/card_settings/lib/studio_runtime.dart']=(here/'studio_runtime.dart').read_text(encoding='utf-8')
 pending['test/studio_receiver_test.dart']=(here/'studio_receiver_test.dart').read_text(encoding='utf-8')
