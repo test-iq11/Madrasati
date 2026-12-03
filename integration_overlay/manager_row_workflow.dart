@@ -39,6 +39,27 @@ class ManagerRowWorkflow {
   }
   static void validate(Map page){
     final fs=fields(page);
+    var conditionCount=0;
+    void validateCondition(Map raw,int depth){
+      if(depth>5||++conditionCount>240)fail('تجاوزت الشروط الحد المسموح');
+      if(raw.containsKey('conditions')){
+        if(raw.keys.any((k)=>!{'mode','negate','conditions'}.contains(k))||!{'all','any'}.contains(raw['mode'])||(raw.containsKey('negate')&&raw['negate'] is! bool))fail('مجموعة شروط غير صالحة');
+        final nested=raw['conditions'];
+        if(nested is! List||nested.isEmpty||nested.length>8||nested.any((c)=>c is! Map))fail('مجموعة شروط فارغة أو كبيرة');
+        for(final c in nested){validateCondition(c as Map,depth+1);}
+        return;
+      }
+      if(raw.keys.any((k)=>!{'field','op','value','source'}.contains(k))||!fs.containsKey(raw['field'])||!comparisons.contains(raw['op']))fail('مرجع شرط غير صالح');
+      final f=fs[raw['field']]!,op=raw['op'];
+      if({'empty','present'}.contains(op)){
+        if(raw.containsKey('source')||raw.containsKey('value'))fail('شرط الفراغ لا يحتاج قيمة');
+        return;
+      }
+      if({'gt','ge','lt','le'}.contains(op)&&f['type']!='number')fail('المقارنة العددية تتطلب حقلاً رقمياً');
+      if(raw['source']!=null){
+        if(raw.containsKey('value')||fs[raw['source']]?['type']!=f['type'])fail('مصدر مقارنة غير صالح');
+      }else{literal(f,raw['value']);}
+    }
     void validateStep(Map s,{bool alternative=false}){
       if(s.keys.any((k)=>!{'action','target','source','value','message','mode','conditions','otherwise','event'}.contains(k))||!actions.contains(s['action'])||!{'all','any'}.contains(s['mode'])||!{'save','create','update'}.contains(s['event']??'save'))fail('خطوة حفظ غير مدعومة');
       final cs=s['conditions'];
@@ -49,16 +70,8 @@ class ManagerRowWorkflow {
         validateStep(other,alternative:true);
       }
       for(final raw in cs){
-        if(raw is! Map||raw.keys.any((k)=>!{'field','op','value','source'}.contains(k))||!fs.containsKey(raw['field'])||!comparisons.contains(raw['op']))fail('مرجع شرط غير صالح');
-        final f=fs[raw['field']]!,op=raw['op'];
-        if({'empty','present'}.contains(op)){
-          if(raw.containsKey('source')||raw.containsKey('value'))fail('شرط الفراغ لا يحتاج قيمة');
-          continue;
-        }
-        if({'gt','ge','lt','le'}.contains(op)&&f['type']!='number')fail('المقارنة العددية تتطلب حقلاً رقمياً');
-        if(raw['source']!=null){
-          if(raw.containsKey('value')||fs[raw['source']]?['type']!=f['type'])fail('مصدر مقارنة غير صالح');
-        }else{literal(f,raw['value']);}
+        if(raw is! Map)fail('شرط غير صالح');
+        validateCondition(raw,0);
       }
       final a=s['action'];
       if(a=='notice'||a=='block'){
@@ -88,7 +101,16 @@ class ManagerRowWorkflow {
     if(!{'create','update'}.contains(event))fail('حدث غير صالح');
     validate(page);
     final fs=fields(page),values=Map<String,dynamic>.of(original),notices=<String>[];
+    bool? group(List<bool?> results,String mode){
+      if(results.isEmpty)return true;
+      if(mode=='all')return results.contains(false)?false:results.contains(null)?null:true;
+      return results.contains(true)?true:results.contains(null)?null:false;
+    }
     bool? condition(Map c){
+      if(c.containsKey('conditions')){
+        final result=group((c['conditions'] as List).cast<Map>().map(condition).toList(),c['mode'] as String);
+        return result==null?null:c['negate']==true?!result:result;
+      }
       final x=values[c['field']],op=c['op'];
       if(op=='empty')return empty(x);if(op=='present')return !empty(x);
       final y=c.containsKey('source')?values[c['source']]:literal(fs[c['field']]!,c['value']);
@@ -102,7 +124,7 @@ class ManagerRowWorkflow {
       if(trigger!='save'&&trigger!=event)continue;
       var s=step;
       final cs=(s['conditions'] as List).cast<Map>().map(condition).toList();
-      final bool? applies=cs.isEmpty?true:s['mode']=='all'?(cs.contains(false)?false:cs.contains(null)?null:true):(cs.contains(true)?true:cs.contains(null)?null:false);
+      final bool? applies=group(cs,s['mode'] as String);
       if(applies==null)continue;
       if(!applies){if(s['otherwise'] is! Map)continue;s=s['otherwise'] as Map;}
       final a=s['action'];

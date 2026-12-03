@@ -120,7 +120,7 @@ replace(p,"    if(_designLoading||AdminDesign.repo.isEmpty","    if(_prefs.conta
 replace(p,"if(mounted)setState(()=>_remoteDesign=design);","if(mounted&&!_prefs.containsKey(_localDesignKey)&&!_localDesignBusy)setState(()=>_remoteDesign=design);")
 replace(p,"try{final raw=_prefs.getString('madrasati.admin.design.v1');if(raw!=null)_remoteDesign=AdminDesign.parse(raw);}catch(_){}","try{final raw=_prefs.getString(_localDesignKey)??_prefs.getString('madrasati.admin.design.v1');if(raw!=null)_remoteDesign=AdminDesign.parse(raw);}catch(_){}")
 replace(p,"  Future<void> _removeOldOwner() async {",'''  Future<void> _importLocalDesign() async {
-    if(_localDesignBusy||_appLocked)return;
+    if(_localDesignBusy||_appLocked||_presentation)return;
     setState(()=>_localDesignBusy=true);
     try {
       final file=await FilePicker.pickFile(type:FileType.custom,allowedExtensions:['json','mdsb']);
@@ -153,7 +153,7 @@ replace(p,"  Future<void> _removeOldOwner() async {",'''  Future<void> _importLo
     finally{if(mounted)setState(()=>_localDesignBusy=false);else _localDesignBusy=false;}
   }
   Future<void> _returnToPublishedDesign() async {
-    if(_localDesignBusy||_appLocked)return;
+    if(_localDesignBusy||_appLocked||_presentation)return;
     setState(()=>_localDesignBusy=true);
     try{
       AdminDesign? published;
@@ -214,6 +214,18 @@ p='lib/qawaemi/main.dart';wrap_theme(p,'darkTheme:ThemeData(','context','lists')
 # Khattati detail route requires its own theme because it uses the root Navigator.
 p='lib/khattati_catalog.dart'
 replace(p,'builder:(_)=>_PlanDetails(row:row,design:widget.design)','builder:(c)=>Theme(data:StudioScope.theme(c,Theme.of(c),\'khattati\'),child:_PlanDetails(row:row,design:widget.design))')
+
+# Bind additional original editor controls using the exact Manager IDs.
+p='lib/asilati/editor_widgets.dart'
+replace(p,"Widget editorButton(BuildContext c,String label,IconData icon,VoidCallback? tap,{bool compact=false}) => OutlinedButton(",
+    "Widget editorButton(BuildContext c,String label,IconData icon,VoidCallback? tap,{bool compact=false}) => StudioElement(id:StudioRuntime.roleId('questions','editorButton',label),child:OutlinedButton(")
+replace(p,"textAlign:TextAlign.center))]));","textAlign:TextAlign.center))])));")
+p='lib/asilati/inline_editor.dart'
+replace(p,"TextField(key:ValueKey('question-text-","StudioElement(id:'native/questions/inlineText',child:TextField(key:ValueKey('question-text-")
+replace(p,"hintText:'اكتب نص ${widget.word} هنا...')),if(rich)","hintText:'اكتب نص ${widget.word} هنا...'))),if(rich)")
+p='lib/qawaemi/choice_sheet.dart'
+old="TextField(decoration:const InputDecoration(hintText:'بحث…',prefixIcon:Icon(Icons.search)),onChanged:(q)=>setState(()=>query=q))"
+replace(p,old,"StudioElement(id:'native/lists/choiceSearch',child:"+old+")")
 
 # Merge the real drawer-order and custom-record workflow from the second integration branch.
 rep=replace

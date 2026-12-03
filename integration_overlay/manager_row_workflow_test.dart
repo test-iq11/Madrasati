@@ -33,4 +33,15 @@ void main(){
     expect(raw['score'],20);
   });
 
+  test('nested Manager groups and negation work; missing values do not bypass conditions',(){
+    final p={'fields':[{'id':'score','type':'number','visible':true},{'id':'factor','type':'number','visible':true}],
+      'beforeSaveWorkflow':[{'action':'set','target':'score','value':'100','mode':'all','conditions':[
+        {'mode':'all','negate':true,'conditions':[{'field':'score','op':'gt','value':'50'},{'field':'factor','op':'gt','value':'1'}]}
+      ]}]};
+    expect(ManagerRowWorkflow.run(p,{'score':70,'factor':2},event:'create').values['score'],70);
+    expect(ManagerRowWorkflow.run(p,{'score':20,'factor':2},event:'create').values['score'],100);
+    expect(ManagerRowWorkflow.run(p,{'score':70},event:'create').values['score'],70);
+    final invalid={'fields':p['fields'],'beforeSaveWorkflow':[{'action':'notice','message':'test','mode':'all','conditions':[{'mode':'any','conditions':[]}]}]};
+    expect(()=>ManagerRowWorkflow.validate(invalid),throwsFormatException);
+  });
 }
