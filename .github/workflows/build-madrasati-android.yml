@@ -1,11 +1,12 @@
 name: Build Madrasati Android
-run-name: Madrasati ${{ inputs.version || '1.4.6' }}+${{ inputs.version_code || '37' }}
+run-name: Madrasati ${{ inputs.version || '1.4.8' }}+${{ inputs.version_code || '39' }}
 
 on:
   push:
     branches: [madrasati-manager-integration]
     paths:
-      - 'integration_overlay/**'
+      - 'integration_candidate/**'
+      - 'madrasati-flutter-v1.4.8.zip'
       - '.github/workflows/build-madrasati-android.yml'
   workflow_dispatch:
     inputs:
@@ -37,14 +38,18 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: madrasati-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   android:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     env:
-      EXPECTED_PROJECT_VERSION: '1.4.6+37'
-      REQUEST_VERSION: ${{ inputs.version || '1.4.6' }}
-      REQUEST_CODE: ${{ inputs.version_code || '37' }}
+      EXPECTED_PROJECT_VERSION: '1.4.8+39'
+      REQUEST_VERSION: ${{ inputs.version || '1.4.8' }}
+      REQUEST_CODE: ${{ inputs.version_code || '39' }}
       ADMIN_DESIGN_REPO: ${{ github.repository }}
       ADMIN_DESIGN_BRANCH: ${{ github.ref_name }}
       FLUTTER_VERSION: '3.50.0'
@@ -56,6 +61,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Reconstruct and verify complete R17 source candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/integration_candidate/reconstruct.py" "$GITHUB_WORKSPACE"
 
       - name: Locate, verify and extract the uploaded source ZIP
         shell: bash
@@ -92,7 +103,7 @@ jobs:
               raise SystemExit(
                   'ERROR: No ZIP file in repository ROOT. On GitHub open the '
                   'repository > Add file > Upload files, choose '
-                  'madrasati-flutter-v1.4.6.zip, then Commit changes. '
+                  'madrasati-flutter-v1.4.8.zip, then Commit changes. '
                   'Do not unzip it or put it inside a folder.')
           print('ZIP files found:', ', '.join(p.name for p in archives))
           expected_version = os.environ['EXPECTED_PROJECT_VERSION']
@@ -160,12 +171,6 @@ jobs:
           PY
           cd "$PROJECT_DIR"
           python3 ci/check_source.py
-
-      - name: Apply manager receiver overlay to the pinned Flutter source
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 "$GITHUB_WORKSPACE/integration_overlay/apply.py" "$PROJECT_DIR"
 
       - name: Configure Maven Central mirror in extracted source (HTTP 429 protection)
         shell: bash
@@ -276,12 +281,16 @@ jobs:
           flutter pub deps --style=compact 2>&1 | tee "$RUNNER_TEMP/madrasati-ci-logs/unified-pub-deps.log"
           python3 ci/check_resolved_dependencies.py
 
-      - name: Verify Manager receiver contract and original action retention
+      - name: Check formatting and managed configuration contracts
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          flutter test --no-pub --reporter expanded test/studio_receiver_test.dart test/manager_row_workflow_test.dart
+          dart format --output=none lib test modules/card_settings/lib modules/jadwali/lib modules/jadwali/test 2>&1 | tee "$RUNNER_TEMP/madrasati-ci-logs/dart-format.log"
+          cmp lib/schedule_rules.dart modules/card_settings/lib/schedule_rules.dart
+          python3 ci/check_native_element_catalog.py
+          flutter test --no-pub test/unified_design_settings_test.dart test/native_element_catalog_test.dart test/native_appearance_test.dart test/workspace_design_test.dart test/advanced_workspace_store_test.dart test/advanced_forms_test.dart test/print_template_actions_test.dart test/recovery_compatibility_test.dart test/integration_audit_test.dart test/question_creation_defaults_test.dart test/list_creation_defaults_test.dart test/shared_module_settings_test.dart 2>&1 | tee "$RUNNER_TEMP/madrasati-ci-logs/receiver-tests.log"
+          flutter test --no-pub test/managed_rules_test.dart test/khattati_integration_test.dart 2>&1 | tee "$RUNNER_TEMP/madrasati-ci-logs/managed-rules.log"
 
       - name: Verify approved premium Flutter homepage and navigation FIRST
         shell: bash
@@ -314,7 +323,7 @@ jobs:
           flutter pub get 2>&1 | tee "$RUNNER_TEMP/madrasati-ci-logs/sajli-pub-get.log"
           # These three cases failed in build #32. Test the real navigation,
           # grade persistence, nested app shell, and delete/undo behaviour.
-          flutter test --reporter expanded test/student_name_navigation_test.dart test/student_picker_grid_test.dart test/parent_report_layout_test.dart test/design_test.dart test/attendance_link_test.dart test/studio_material_appearance_test.dart \
+          flutter test --reporter expanded test/student_name_navigation_test.dart test/student_picker_grid_test.dart test/parent_report_layout_test.dart test/design_test.dart test/attendance_link_test.dart test/shared_appearance_test.dart \
             2>&1 | tee "$RUNNER_TEMP/madrasati-ci-logs/sajli-profile-regression.log"
 
       - name: Verify GitHub manager authorization and library catalog FIRST
@@ -406,7 +415,7 @@ jobs:
           fi
           [[ "$REQUEST_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           [[ "$REQUEST_CODE" =~ ^[1-9][0-9]{0,9}$ ]] || exit 1
-          (( REQUEST_CODE >= 37 && REQUEST_CODE <= 2100000000 )) || exit 1
+          (( REQUEST_CODE >= 39 && REQUEST_CODE <= 2100000000 )) || exit 1
           flutter build apk --release --no-pub \
             --build-name="$REQUEST_VERSION" --build-number="$REQUEST_CODE" \
             --dart-define="APP_BUILD_CODE=$REQUEST_CODE" \
@@ -476,8 +485,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/deliverables"
-          cp "$PROJECT_DIR/build/app/outputs/flutter-apk/app-release.apk" "$RUNNER_TEMP/deliverables/Madrasati-v1.4.6.apk"
-          cp "$PROJECT_ARCHIVE" "$RUNNER_TEMP/deliverables/madrasati-flutter-v1.4.6.zip"
+          cp "$PROJECT_DIR/build/app/outputs/flutter-apk/app-release.apk" "$RUNNER_TEMP/deliverables/Madrasati-v1.4.8.apk"
+          cp "$PROJECT_ARCHIVE" "$RUNNER_TEMP/deliverables/madrasati-flutter-v1.4.8.zip"
           cp "$RUNNER_TEMP/madrasati-apk-info.txt" "$RUNNER_TEMP/deliverables/"
           cp "$RUNNER_TEMP/madrasati-signing.txt" "$RUNNER_TEMP/deliverables/"
           cp "$PROJECT_DIR/pubspec.lock" "$RUNNER_TEMP/deliverables/resolved-pubspec.lock"
@@ -495,13 +504,13 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: madrasati-v1.4.6-failure-logs
+          name: madrasati-v1.4.8-failure-logs
           path: ${{ runner.temp }}/madrasati-ci-logs/
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
-          name: madrasati-v1.4.6-android
+          name: madrasati-v1.4.8-android
           path: ${{ runner.temp }}/deliverables/
           if-no-files-found: error
 
@@ -512,12 +521,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: madrasati-v1.4.6-android
+          name: madrasati-v1.4.8-android
           path: artifacts
       - name: Prepare reference images and emulator acceleration
         run: |
           mkdir -p captures
-          unzip -p artifacts/madrasati-flutter-v1.4.6.zip ci/visual_reference.html > reference.html
+          unzip -p artifacts/madrasati-flutter-v1.4.8.zip ci/visual_reference.html > reference.html
           for width in 360 412; do
             google-chrome --headless --disable-gpu --no-sandbox --hide-scrollbars --virtual-time-budget=3000 --window-size="$width,800" --screenshot="captures/reference-$width.png" "file://$PWD/reference.html"
           done
@@ -531,12 +540,12 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
-            adb install -r artifacts/Madrasati-v1.4.6.apk
+            adb install -r artifacts/Madrasati-v1.4.8.apk
             adb shell wm density 160
             for width in 360 412; do for mode in no yes; do adb shell wm size "${width}x800"; adb shell cmd uimode night "$mode"; adb shell am force-stop iq.madrasati.school; adb shell monkey -p iq.madrasati.school 1; sleep 6; adb shell pidof iq.madrasati.school || exit 1; adb exec-out screencap -p > "captures/flutter-$width-$mode.png"; done; done
       - uses: actions/upload-artifact@v4
         with:
-          name: madrasati-v1.4.6-screen-comparison
+          name: madrasati-v1.4.8-screen-comparison
           path: captures/
 
   draft-release:
@@ -548,14 +557,14 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: madrasati-v1.4.6-android
+          name: madrasati-v1.4.8-android
           path: artifacts
       - name: Stage signed release after all tests
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SIGNER: ${{ secrets.MADRASATI_SIGNER_SHA256 }}
-          VERSION: ${{ inputs.version || '1.4.6' }}
-          CODE: ${{ inputs.version_code || '37' }}
+          VERSION: ${{ inputs.version || '1.4.8' }}
+          CODE: ${{ inputs.version_code || '39' }}
           NOTES: ${{ inputs.notes }}
           REQUIRED: ${{ inputs.required_update }}
           DIST: ${{ inputs.distribution_repo }}
@@ -571,7 +580,7 @@ jobs:
           fi
           ACTUAL=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' artifacts/madrasati-signing.txt | head -1)
           [[ "${ACTUAL,,}" == "${SIGNER,,}" ]] || { echo '::error::APK signer differs from trusted signer'; exit 1; }
-          cp artifacts/Madrasati-v1.4.6.apk app-release.apk
+          cp artifacts/Madrasati-v1.4.8.apk app-release.apk
           python3 - <<'PYUPDATE'
           import os, json, hashlib
           from pathlib import Path
