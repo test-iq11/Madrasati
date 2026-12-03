@@ -2,6 +2,11 @@ name: Build Madrasati Android
 run-name: Madrasati ${{ inputs.version || '1.4.6' }}+${{ inputs.version_code || '37' }}
 
 on:
+  push:
+    branches: [madrasati-manager-integration]
+    paths:
+      - 'integration_overlay/**'
+      - '.github/workflows/build-madrasati-android.yml'
   workflow_dispatch:
     inputs:
       version:
@@ -156,6 +161,12 @@ jobs:
           cd "$PROJECT_DIR"
           python3 ci/check_source.py
 
+      - name: Apply manager receiver overlay to the pinned Flutter source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/integration_overlay/apply.py" "$PROJECT_DIR"
+
       - name: Configure Maven Central mirror in extracted source (HTTP 429 protection)
         shell: bash
         run: |
@@ -264,6 +275,13 @@ jobs:
           flutter pub get 2>&1 | tee "$RUNNER_TEMP/madrasati-ci-logs/unified-pub-get.log"
           flutter pub deps --style=compact 2>&1 | tee "$RUNNER_TEMP/madrasati-ci-logs/unified-pub-deps.log"
           python3 ci/check_resolved_dependencies.py
+
+      - name: Verify Manager receiver contract and original action retention
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          flutter test --no-pub --reporter expanded test/studio_receiver_test.dart
 
       - name: Verify approved premium Flutter homepage and navigation FIRST
         shell: bash
