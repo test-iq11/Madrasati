@@ -120,7 +120,7 @@ replace(p,"    if(_designLoading||AdminDesign.repo.isEmpty","    if(_prefs.conta
 replace(p,"if(mounted)setState(()=>_remoteDesign=design);","if(mounted&&!_prefs.containsKey(_localDesignKey)&&!_localDesignBusy)setState(()=>_remoteDesign=design);")
 replace(p,"try{final raw=_prefs.getString('madrasati.admin.design.v1');if(raw!=null)_remoteDesign=AdminDesign.parse(raw);}catch(_){}","try{final raw=_prefs.getString(_localDesignKey)??_prefs.getString('madrasati.admin.design.v1');if(raw!=null)_remoteDesign=AdminDesign.parse(raw);}catch(_){}")
 replace(p,"  Future<void> _removeOldOwner() async {",'''  Future<void> _importLocalDesign() async {
-    if(_localDesignBusy||_appLocked||_presentation)return;
+    if(_localDesignBusy||_designLoading||_appLocked||_presentation)return;
     setState(()=>_localDesignBusy=true);
     try {
       final file=await FilePicker.pickFile(type:FileType.custom,allowedExtensions:['json','mdsb']);
@@ -526,8 +526,8 @@ new=old+"""
            ListTile(leading:const Icon(Icons.upload_file),title:const Text('تصدير إعدادات JSON'),enabled:!_localDesignBusy,onTap:()=>_exportUnifiedDesign(encrypted:false)),
            ListTile(leading:const Icon(Icons.lock_outline),title:const Text('تصدير إعدادات MDSB مشفرة'),enabled:!_localDesignBusy,onTap:()=>_exportUnifiedDesign(encrypted:true)),
 """
-if s.count(old)!=1:raise SystemExit('Unified design settings UI anchor changed')
-s=s.replace(old,new)
+if s.count(old.strip())!=1:raise SystemExit('Unified design settings UI anchor changed')
+s=s.replace(old.strip(),new.lstrip(),1)
 s=s.replace("import 'backup_cipher.dart';","import 'backup_cipher.dart';\nimport 'unified_receiver_settings.dart';")
 pending[p]=s
 
