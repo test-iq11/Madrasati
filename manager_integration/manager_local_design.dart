@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'admin_design.dart';
 
@@ -46,10 +47,15 @@ class ManagerLocalDesign {
     return AdminDesign.parse(raw);
   }
   static Future<String?> pick() async{
-    final result=await FilePicker.pickFiles(type:FileType.custom,allowedExtensions:['json'],withData:true);
+    final result=await FilePicker.pickFiles(type:FileType.custom,allowedExtensions:['json']);
     if(result==null)return null;
-    final file=result.files.single,bytes=file.bytes;
-    if(file.size>maxBytes||bytes==null||bytes.length>maxBytes)throw const FormatException('ملف التصميم كبير أو تعذرت قراءته');
+    final file=result.files.single,path=file.path;
+    if(file.size>maxBytes||path==null)throw const FormatException('ملف التصميم كبير أو تعذرت قراءته');
+    final bytes=<int>[];
+    await for(final chunk in File(path).openRead()){
+      if(bytes.length+chunk.length>maxBytes)throw const FormatException('ملف التصميم كبير');
+      bytes.addAll(chunk);
+    }
     return utf8.decode(bytes);
   }
 }
