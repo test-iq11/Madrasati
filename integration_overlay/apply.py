@@ -863,12 +863,7 @@ for f in sorted(paths):
         outer_const=any(b<=j<=e and b!=j-1 for b,e in constants)
         named=prior>=2 and a[prior-1]==':' and a[prior-2] in slots
         before=src[max(0,start-300):start]
-        existing=bool(re.search(r'(?:Sajli)?StudioElement\(id:[^\n]{0,240},child:\s*(?:const\s*)?
-    dest=root/path
-    dest.parent.mkdir(parents=True,exist_ok=True)
-    dest.write_text(data,encoding='utf-8')
-print('Applied verified receiver integration to',len(pending),'files')
-,before))
+        existing=bool(re.search(r'(?:Sajli)?StudioElement\(id:[^\n]{0,240},child:\s*(?:const\s*)?$' ,before))
         mode='source-only'
         if named and v not in typed and not existing and (not outer_const or direct_const):
             wrapper='SajliStudioElement' if sc=='records' else 'StudioElement'
@@ -900,17 +895,7 @@ for p,(sc,visual) in imports.items():
         src=src[:m.start()]+'\n'.join(needed)+'\n'+src[m.start():]
     pending[p]=src
 assert len({r['id'] for r in rows})==len(rows)
-def dq(v):return json.dumps(v,ensure_ascii=False).replace('
-    dest=root/path
-    dest.parent.mkdir(parents=True,exist_ok=True)
-    dest.write_text(data,encoding='utf-8')
-print('Applied verified receiver integration to',len(pending),'files')
-,'\\
-    dest=root/path
-    dest.parent.mkdir(parents=True,exist_ok=True)
-    dest.write_text(data,encoding='utf-8')
-print('Applied verified receiver integration to',len(pending),'files')
-)
+def dq(v):return json.dumps(v,ensure_ascii=False).replace('$','\\$')
 dart=['// Generated from the pinned source; contains no school records.', 'const nativeSourceRegistry=<String,Map<String,String>>{']
 for row in rows:dart.append(dq(row['id'])+':{'+','.join(dq(k)+':'+dq(v) for k,v in row.items() if k!='id')+'},')
 dart.append('};')
