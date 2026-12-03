@@ -90,7 +90,37 @@ rep(p,"        const Divider(height: 24),\n        ListTile(\n          leading:
           onTap:(){Navigator.of(context).pop();_restoreManagerDesign();}),
         ListTile(
           leading: const Icon(Icons.settings_outlined),""")
-for name in ('manager_appearance.dart','manager_local_design.dart'):
+
+p='lib/custom_page_contract.dart'
+rep(p,"import 'dart:convert';","import 'dart:convert';\nimport 'manager_row_workflow.dart';")
+rep(p,"'addLabel','saveLabel'].contains(k)","'addLabel','saveLabel','beforeSaveWorkflow'].contains(k)")
+rep(p,"    if(!fs.any((f)=>f['visible']==true))throw const FormatException('أبقِ حقلاً واحداً ظاهراً على الأقل');","    if(!fs.any((f)=>f['visible']==true))throw const FormatException('أبقِ حقلاً واحداً ظاهراً على الأقل');\n    ManagerRowWorkflow.validate(page);")
+
+p='lib/custom_page.dart'
+rep(p,"import 'custom_page_contract.dart';","import 'custom_page_contract.dart';\nimport 'manager_row_workflow.dart';")
+rep(p,"_RecordForm(definition:d,initial:Map<String,dynamic>.from(row?['values'] as Map? ?? {}))","_RecordForm(definition:d,event:row==null?'create':'update',initial:Map<String,dynamic>.from(row?['values'] as Map? ?? {}))")
+rep(p,"const _RecordForm({required this.definition,required this.initial});final Map<String,dynamic> definition,initial;","const _RecordForm({required this.definition,required this.initial,required this.event});final Map<String,dynamic> definition,initial;final String event;")
+rep(p," void finish(){try{CustomPageContract.validateValues(widget.definition,values);Navigator.pop(context,values);}catch(e){setState(()=>error='$e');}}",""" bool finishing=false;
+ Future<void> finish()async{
+   if(finishing)return;setState(()=>finishing=true);
+   bool returned=false;
+   try{
+     final result=ManagerRowWorkflow.run(widget.definition,values,event:widget.event);
+     CustomPageContract.validateValues(widget.definition,result.values);
+     if(result.notices.isNotEmpty){
+       final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+         title:const Text('ملاحظات قواعد الحفظ'),content:Text(result.notices.join('\\n')),
+         actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('متابعة الحفظ'))]));
+       if(yes!=true)return;
+     }
+     if(!mounted)return;
+     returned=true;Navigator.pop(context,result.values);
+   }catch(e){if(mounted)setState(()=>error=e.toString());}
+   finally{if(mounted&&!returned)setState(()=>finishing=false);}
+ }""")
+rep(p,"FilledButton.icon(onPressed:finish,icon:const Icon(Icons.save_outlined)","FilledButton.icon(onPressed:finishing?null:finish,icon:const Icon(Icons.save_outlined)")
+
+for name in ('manager_appearance.dart','manager_local_design.dart','manager_row_workflow.dart'):
     pending['lib/'+name]=(here/name).read_text(encoding='utf-8')
 pending['test/manager_integration_test.dart']=(here/'manager_integration_test.dart').read_text(encoding='utf-8')
 for name,value in pending.items():
