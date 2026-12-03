@@ -602,7 +602,7 @@ s=s.replace('    final owner=scope??','    StudioRuntime.register(id);\n    fina
 # Explicitly styled native Card, Container, Text and Icon override local
 # style values which inherited ThemeData alone cannot override.
 old="    final content=Theme(data:styled,child:media==null?nativeChild:MediaQuery"
-new="""    if(child is Text && child.data!=null && (fg!=null||font!=null||family!=null)){
+new="""    if(child is Text && (child as Text).data!=null && (fg!=null||font!=null||family!=null)){
       final original=child as Text;
       nativeChild=Text(original.data!,key:original.key,
         style:(original.style??const TextStyle()).copyWith(color:fg,fontSize:font,fontFamily:family),
@@ -627,7 +627,7 @@ new="""    if(child is Text && child.data!=null && (fg!=null||font!=null||family
         borderOnForeground:original.borderOnForeground,margin:original.margin,clipBehavior:original.clipBehavior,
         semanticContainer:original.semanticContainer,child:original.child);
     }
-    if(child is Container && (child.decoration==null||child.decoration is BoxDecoration) &&
+    if(child is Container && ((child as Container).decoration==null||(child as Container).decoration is BoxDecoration) &&
        (bg!=null||gradient!=null||radius!=null||border!=null||shadow!=null)){
       final original=child as Container;
       final old=original.decoration as BoxDecoration? ?? BoxDecoration(color:original.color);
@@ -768,6 +768,265 @@ anchor="ListTile(leading:const Icon(Icons.upload_file),title:const Text('تصد�
 if s.count(anchor)!=1:raise SystemExit('Appearance editor entry anchor changed')
 s=s.replace(anchor,"ListTile(leading:const Icon(Icons.palette_outlined),title:const Text('محرر المظهر ومعرفات العناصر'),enabled:!_localDesignBusy,onTap:_editUnifiedAppearance),\n           "+anchor,1)
 pending[p]=s
+
+
+# Final receiver integration: retain old Manager IDs, catalogue the real pinned
+# production source, bind native widgets without replacing their concrete type.
+# Unbound constant/typed sites remain explicitly labelled; no false coverage.
+import json, collections, hashlib
+
+def native_tokens(s):
+    n=len(s);i=0;out=[]
+    def quoted(i):
+        q=s[i];q=q*3 if s.startswith(q*3,i) else q;i+=len(q)
+        while i<n:
+            if s.startswith(q,i):return i+len(q)
+            if s[i]=='\\':i+=2;continue
+            if s.startswith('${',i):
+                i+=2;depth=1
+                while i<n and depth:
+                    if s[i] in "'\"":i=quoted(i);continue
+                    if s[i]=='{':depth+=1
+                    elif s[i]=='}':depth-=1
+                    i+=1
+                continue
+            i+=1
+        return n
+    while i<n:
+        if s[i].isspace():i+=1;continue
+        if s.startswith('//',i):
+            j=s.find('\n',i);i=n if j<0 else j;continue
+        if s.startswith('/*',i):
+            j=s.find('*/',i+2);i=n if j<0 else j+2;continue
+        start=i
+        if s[i] in "'\"":i=quoted(i)
+        elif re.match(r'[A-Za-z_$]',s[i]):
+            i+=1
+            while i<n and re.match(r'[A-Za-z0-9_$]',s[i]):i+=1
+        else:i+=1
+        out.append((s[start:i],start,i))
+    return out
+
+def native_scope(p):
+    for prefix,name in [('lib/asilati/','questions'),('lib/qawaemi/','lists'),('lib/khattati','khattati'),('modules/jadwali/','schedule'),('modules/sajli/','records'),('modules/bell/','notifications'),('modules/library/','library'),('lib/teacher_hub','schoolTools'),('lib/school_tools','schoolTools'),('modules/card_settings/','shared')]:
+        if p.startswith(prefix):return name
+    return 'home'
+
+kinds=set('FilledButton TextButton OutlinedButton ElevatedButton IconButton FloatingActionButton TextField TextFormField DropdownButton DropdownButtonFormField Checkbox CheckboxListTile Switch SwitchListTile Radio RadioListTile Slider RangeSlider ChoiceChip FilterChip ActionChip InputChip Chip Card Material ListTile ExpansionTile InkWell InkResponse GestureDetector PopupMenuButton SearchBar SegmentedButton AlertDialog SimpleDialog SimpleDialogOption Drawer NavigationBar BottomNavigationBar NavigationRail TabBar AppBar SliverAppBar Scaffold Text Icon Image InputDecorator DataTable PaginatedDataTable Table LinearProgressIndicator CircularProgressIndicator Tooltip Divider VerticalDivider Badge Banner SnackBar BottomSheet InteractiveViewer ReorderableListView ListView GridView SingleChildScrollView ExpansionPanelList Form Container DecoratedBox DropdownMenuItem PopupMenuItem PopupMenuDivider NavigationDestination BottomNavigationBarItem NavigationRailDestination Tab DataColumn DataRow DataCell ExpansionPanel ExpansionPanelRadio TextSpan'.split())
+typed=set('DropdownMenuItem PopupMenuItem PopupMenuDivider NavigationDestination BottomNavigationBarItem NavigationRailDestination Tab DataColumn DataRow DataCell ExpansionPanel ExpansionPanelRadio TextSpan AppBar SliverAppBar TabBar Scaffold SnackBar AlertDialog SimpleDialog SimpleDialogOption'.split())
+slots=set('child title subtitle label leading trailing icon content body header footer prefixIcon suffixIcon placeholder empty avatar secondary'.split())
+variants=set('icon builder separated count extent custom adaptive rich asset network file memory filled filledTonal tonalIcon filledTonalIcon outlined extended small large directional'.split())
+paths=list((root/'lib').rglob('*.dart'))
+for module in ('jadwali','sajli','bell','library','card_settings'):
+    paths.extend((root/'modules'/module/'lib').rglob('*.dart'))
+rows=[];imports={}
+for f in sorted(paths):
+    p=f.relative_to(root).as_posix();sc=native_scope(p)
+    if p.startswith('modules/library/lib/admin/') or f.name in {'main_admin.dart','main_user.dart','admin_design.dart','design_contract.dart','custom_page_contract.dart','studio_runtime.dart','manager_appearance.dart','studio_material_appearance.dart','receiver_appearance_editor.dart','unified_receiver_settings.dart','native_source_registry.dart'}:continue
+    src=read(p)
+    if not re.search(r'(?:flutter/material|material_ui/material_ui)\.dart|(?m:^[ \t]*part of )',src):continue
+    t=native_tokens(src);a=[x[0] for x in t];pairs={};stack=[]
+    for j,v in enumerate(a):
+        if v in ('(','[','{'):stack.append(j)
+        elif v in (')',']','}') and stack and a[stack[-1]]=={')':'(',']':'[','}':'{'}[v]:pairs[stack.pop()]=j
+    constants=[]
+    for j,v in enumerate(a):
+        if v!='const':continue
+        k=j+1
+        while k<len(a) and k<j+30 and a[k] not in ('(','[','{','=',';',')',','):k+=1
+        if k>=len(a) or k>=j+30:continue
+        if a[k] in ('(','[','{') and k in pairs:constants.append((j,pairs[k]))
+        elif a[k]=='=':
+            z=k+1
+            while z<len(a) and a[z]!=';':z=pairs.get(z,z)+1
+            constants.append((j,z))
+    counts=collections.Counter();edits=[];visual=False
+    for j,v in enumerate(a):
+        if v not in kinds or j and a[j-1] in ('.','class','extends','implements','is','as','@','new','factory'):continue
+        k=j+1
+        if k+1<len(a) and a[k]=='.':
+            if a[k+1] not in variants:continue
+            k+=2
+        if k<len(a) and a[k]=='<':
+            dep=1;k+=1
+            while k<len(a) and dep:
+                if a[k]=='<':dep+=1
+                elif a[k]=='>':dep-=1
+                k+=1
+        if k>=len(a) or a[k]!='(' or k not in pairs:continue
+        end=pairs[k];start=t[j][1];stop=t[end][2];counts[v]+=1
+        slug=re.sub('[^a-zA-Z0-9_-]','-',p.removesuffix('.dart').replace('modules/','').replace('/lib/','/').removeprefix('lib/'))
+        if len(slug)>43:slug=slug[:31]+'-'+hashlib.sha256(p.encode()).hexdigest()[:10]
+        ident=f'native/{sc}/{slug}/{v}-{counts[v]:03d}'
+        assert len(ident)<=92,ident
+        direct_const=j>0 and a[j-1]=='const';prior=j-1 if direct_const else j
+        outer_const=any(b<=j<=e and b!=j-1 for b,e in constants)
+        named=prior>=2 and a[prior-1]==':' and a[prior-2] in slots
+        before=src[max(0,start-300):start]
+        existing=bool(re.search(r'(?:Sajli)?StudioElement\(id:[^\n]{0,240},child:\s*(?:const\s*)?
+    dest=root/path
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    dest.write_text(data,encoding='utf-8')
+print('Applied verified receiver integration to',len(pending),'files')
+,before))
+        mode='source-only'
+        if named and v not in typed and not existing and (not outer_const or direct_const):
+            wrapper='SajliStudioElement' if sc=='records' else 'StudioElement'
+            pos=t[prior][1] if direct_const else start
+            prefix=('const ' if direct_const else '')+wrapper+'(id:'+repr(ident)+',child:'
+            edits.extend([(pos,1,prefix),(stop,0,')')]);mode='visual';visual=True
+        elif not outer_const and not direct_const:
+            edits.extend([(start,1,'StudioRuntime.bind('+repr(ident)+','),(stop,0,')')]);mode='identity'
+        if mode=='source-only' and existing:mode='existing'
+        args=src[t[k][2]:stop-1];label=''
+        m=re.search(r"(?:labelText\s*:\s*|(?:title|label|child)\s*:\s*(?:const\s+)?Text\(\s*|^\s*)['\"]([^'\"\n$]{1,70})['\"]",args)
+        if m:label=m.group(1)
+        rows.append(dict(id=ident,scope=sc,kind=v,file=p,label=label,binding=mode))
+    if edits:
+        for pos,order,value in sorted(edits,key=lambda x:(x[0],x[1]),reverse=True):src=src[:pos]+value+src[pos:]
+        pending[p]=src
+        part=re.search(r"(?m)^\s*part of ['\"]([^'\"]+)['\"]\s*;",src)
+        owner=(f.parent/part.group(1)).resolve().relative_to(root).as_posix() if part else p
+        imports[owner]=(sc,visual or imports.get(owner,('',False))[1])
+for p,(sc,visual) in imports.items():
+    src=read(p);needed=[]
+    if 'package:madrasati_cards/studio_runtime.dart' not in src:needed.append("import 'package:madrasati_cards/studio_runtime.dart'"+(" show StudioRuntime" if sc=='records' else '')+";")
+    elif sc!='records' and visual and re.search(r"import 'package:madrasati_cards/studio_runtime.dart' show [^;]+;",src):
+        src=re.sub(r"import 'package:madrasati_cards/studio_runtime.dart' show [^;]+;","import 'package:madrasati_cards/studio_runtime.dart';",src,count=1)
+    if sc=='records' and visual and 'studio_material_appearance.dart' not in src:needed.append("import 'package:sajli/studio_material_appearance.dart' show SajliStudioElement;")
+    if needed:
+        m=re.search(r'(?m)^import\s+',src)
+        if not m:raise SystemExit('Native registry import owner has no imports: '+p)
+        src=src[:m.start()]+'\n'.join(needed)+'\n'+src[m.start():]
+    pending[p]=src
+assert len({r['id'] for r in rows})==len(rows)
+def dq(v):return json.dumps(v,ensure_ascii=False).replace('
+    dest=root/path
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    dest.write_text(data,encoding='utf-8')
+print('Applied verified receiver integration to',len(pending),'files')
+,'\\
+    dest=root/path
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    dest.write_text(data,encoding='utf-8')
+print('Applied verified receiver integration to',len(pending),'files')
+)
+dart=['// Generated from the pinned source; contains no school records.', 'const nativeSourceRegistry=<String,Map<String,String>>{']
+for row in rows:dart.append(dq(row['id'])+':{'+','.join(dq(k)+':'+dq(v) for k,v in row.items() if k!='id')+'},')
+dart.append('};')
+pending['modules/card_settings/lib/native_source_registry.dart']='\n'.join(dart)+'\n'
+pending['assets/native_source_registry.json']=json.dumps({'schema':1,'elements':rows},ensure_ascii=False,indent=2)+'\n'
+print('Native source registry:',len(rows),'sites;',dict(collections.Counter(r['binding'] for r in rows)))
+
+# Actual native runtime identities preserve widget/item types and callbacks.
+p='modules/card_settings/lib/studio_runtime.dart'
+src=pending[p]
+src=src.replace("import 'manager_appearance.dart';","import 'manager_appearance.dart';\nimport 'native_source_registry.dart';",1)
+src=src.replace("static List<String> get registeredIds=>_registered.toList()..sort();","""static List<String> get registeredIds=>{..._registered,...nativeSourceRegistry.keys}.toList()..sort();
+  static Map<String,String> metadata(String id)=>nativeSourceRegistry[id]??const {};
+  static bool visualId(String id)=>nativeSourceRegistry[id]?['binding']=='visual'||(!nativeSourceRegistry.containsKey(id)&&_registered.contains(id));
+  static final _identities=Expando<Set<String>>('native source identity');
+  static T bind<T extends Object>(String id,T value){
+    register(id);
+    if(_id.hasMatch(id)){(_identities[value]??=<String>{}).add(id);}
+    return value;
+  }
+  static Set<String> identities(Object value)=>Set.unmodifiable(_identities[value]??const <String>{});""",1)
+# Expand per-element entry capacity while retaining the canonical document
+# byte limit. Do not permit unbounded runtime data.
+src=src.replace("raw.length>600","raw.length>6000",1)
+# Catalog-only text/containers need no heavyweight theme/stack when a style
+# was not requested. Established Manager roles retain their stable tree.
+anchor="    // Keep a stable widget tree when a configuration changes"
+src=src.replace(anchor,"    if(s.isEmpty&&nativeSourceRegistry.containsKey(id))return child;\n"+anchor,1)
+pending[p]=src
+p='modules/sajli/lib/studio_material_appearance.dart'
+src=pending[p]
+anchor="    // Keep a stable widget tree when a configuration changes"
+src=src.replace(anchor,"    if(s.isEmpty&&StudioRuntime.metadata(id).isNotEmpty)return child;\n"+anchor,1)
+pending[p]=src
+
+# Let the editor search the entire source catalog, distinguish visual from
+# identity-only sites, and export the exact same list for Manager.
+p='lib/receiver_appearance_editor.dart'
+src=pending[p]
+src=src.replace("String scope='home',component='card',search='';","String scope='home',component='card',search='';\n  int page=0;\n  static const pageSize=80;",1)
+old="    final ids={...StudioRuntime.registeredIds,...elements.keys}.where((id)=>id.startsWith('native/$scope/')&&id.toLowerCase().contains(search.toLowerCase())).take(200).toList()..sort();"
+new="""    final ids={...StudioRuntime.registeredIds,...elements.keys}.where((id){
+      final meta=StudioRuntime.metadata(id);
+      return id.startsWith('native/$scope/')&&('$id ${meta['kind']??''} ${meta['label']??''} ${meta['file']??''}').toLowerCase().contains(search.toLowerCase());
+    }).toList()..sort();
+    final pages=ids.isEmpty?1:(ids.length/pageSize).ceil();
+    final currentPage=page.clamp(0,pages-1).toInt();"""
+if src.count(old)!=1:raise SystemExit('Registry editor search anchor changed')
+src=src.replace(old,new)
+src=src.replace("scope=v!;selected=null;","scope=v!;selected=null;page=0;",1)
+src=src.replace("individual=v;selected=null;","individual=v;selected=null;page=0;if(!v&&scope=='shared')scope='home';",1)
+src=src.replace("for(final s in ManagerAppearance.scopes)","for(final s in {...ManagerAppearance.scopes,if(individual)'shared'})",1)
+src=src.replace("onChanged:(v)=>setState(()=>search=v)","onChanged:(v)=>setState((){search=v;page=0;selected=null;})",1)
+old="          for(final id in ids)ListTile(selected:selected==id,title:Text(id),onTap:()=>setState(()=>selected=id),trailing:IconButton(icon:const Icon(Icons.copy),onPressed:()=>Clipboard.setData(ClipboardData(text:id)))),"
+new="""          Text('عدد المواضع: ${ids.length} · الصفحة ${currentPage+1} من $pages'),
+          Row(children:[IconButton(onPressed:currentPage==0?null:()=>setState(()=>page=currentPage-1),icon:const Icon(Icons.chevron_right)),IconButton(onPressed:currentPage+1>=pages?null:()=>setState(()=>page=currentPage+1),icon:const Icon(Icons.chevron_left))]),
+          for(final id in ids.skip(currentPage*pageSize).take(pageSize))ListTile(
+            selected:selected==id,title:Text(StudioRuntime.metadata(id)['label']?.isNotEmpty==true?StudioRuntime.metadata(id)['label']!:id),
+            subtitle:Text('$id\\n${StudioRuntime.visualId(id)?'تحكم مرئي':'معرّف / فهرسة فقط'}'),
+            onTap:StudioRuntime.visualId(id)?()=>setState(()=>selected=id):null,
+            trailing:IconButton(icon:const Icon(Icons.copy),onPressed:()=>Clipboard.setData(ClipboardData(text:id)))),
+          OutlinedButton.icon(onPressed:()async{
+            final bytes=Uint8List.fromList(utf8.encode(jsonEncode({'schema':1,'elements':[for(final id in StudioRuntime.registeredIds){'id':id,...StudioRuntime.metadata(id),'visual':StudioRuntime.visualId(id)}]})));
+            await FilePicker.saveFile(fileName:'madrasati-native-source-registry.json',bytes:bytes);
+          },icon:const Icon(Icons.download),label:const Text('تصدير فهرس العناصر الكامل')),"""
+if src.count(old)!=1:raise SystemExit('Registry list anchor changed')
+src=src.replace(old,new)
+src=src.replace("import 'dart:convert';","import 'dart:convert';\nimport 'dart:typed_data';\nimport 'package:file_picker/file_picker.dart' show FilePicker;",1)
+pending[p]=src
+
+# Preserve and validate Manager's non-executable original-card appearance
+# and icon favourites, rather than accepting unvalidated metadata.
+p='lib/unified_receiver_settings.dart'
+src=pending[p]
+src=src.replace("    AdminDesign.parse(jsonEncode(document));","""    final origins=document['appearanceOrigins'];
+    if(origins!=null){
+      if(origins is! Map||origins.length>600)throw const FormatException('تصاميم أصلية غير صالحة');
+      for(final e in origins.entries){
+        final v=e.value;
+        if(e.key is! String||(e.key as String).length>100||v is! Map||v.keys.any((k)=>!{'color','icon','shape'}.contains(k))||!DesignContract.colorPattern.hasMatch('${v['color']}')||!DesignContract.iconKeys.contains(v['icon'])||(v.containsKey('shape')&&!DesignContract.shapes.contains(v['shape'])))throw const FormatException('تصميم أصلي غير صالح');
+      }
+    }
+    final favorites=document['iconFavorites'];
+    if(favorites!=null&&(favorites is! List||favorites.length>DesignContract.iconKeys.length||favorites.any((v)=>!DesignContract.iconKeys.contains(v))||favorites.toSet().length!=favorites.length))throw const FormatException('مفضلة الأيقونات غير صالحة');
+    document.remove('replacementHistory');
+    AdminDesign.parse(jsonEncode(document));""",1)
+pending[p]=src
+
+# New tests validate the actual pinned source catalog and type-preserving
+# identity path, not a fixed synthetic count from another version.
+pending['test/native_source_registry_test.dart']="""import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:madrasati_cards/studio_runtime.dart';
+void main(){
+  test('registry covers the actual home and eight native sections',(){
+    final ids=StudioRuntime.registeredIds;
+    expect(ids.length,greaterThan(3000));
+    expect(ids.toSet().length,ids.length);
+    for(final scope in ['home','schedule','records','notifications','library','lists','questions','khattati','schoolTools']){
+      expect(ids.any((id)=>id.startsWith('native/$scope/')),isTrue);
+      expect(ids.any((id)=>id.startsWith('native/$scope/')&&StudioRuntime.visualId(id)),isTrue);
+    }
+  });
+  test('typed controls preserve exact object, key and callback',(){
+    var calls=0;
+    final original=TextButton(key:const ValueKey('real'),onPressed:()=>calls++,child:const Text('real'));
+    final TextButton bound=StudioRuntime.bind('native/home/test/typed',original);
+    expect(identical(bound,original),isTrue);
+    expect(StudioRuntime.identities(bound),contains('native/home/test/typed'));
+    bound.onPressed!();expect(calls,1);
+    final cell=DataCell(const Text('value'));
+    final DataCell tagged=StudioRuntime.bind('native/home/test/cell',cell);
+    expect(identical(cell,tagged),isTrue);
+  });
+}
+"""
 
 for path,data in pending.items():
     dest=root/path
