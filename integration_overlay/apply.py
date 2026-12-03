@@ -214,6 +214,60 @@ p='lib/qawaemi/main.dart';wrap_theme(p,'darkTheme:ThemeData(','context','lists')
 # Khattati detail route requires its own theme because it uses the root Navigator.
 p='lib/khattati_catalog.dart'
 replace(p,'builder:(_)=>_PlanDetails(row:row,design:widget.design)','builder:(c)=>Theme(data:StudioScope.theme(c,Theme.of(c),\'khattati\'),child:_PlanDetails(row:row,design:widget.design))')
+
+# Merge the real drawer-order and custom-record workflow from the second integration branch.
+rep=replace
+p='lib/admin_design.dart'
+rep(p,"  Iterable<Map<String,dynamic>> get drawerCards sync* {\n    yield* cards.where((c)=>(c['drawer']??c['visible'])==true&&c['target']!='none');\n    for(final value in sections.values){if(value is Map){for(final card in (value['cards'] as List? ?? []).whereType<Map>()){if(card['drawer']==true&&card['target']!='none')yield Map<String,dynamic>.from(card);}}}\n  }","""  Iterable<Map<String,dynamic>> get drawerCards {
+    final rows=<Map<String,dynamic>>[
+      ...cards.where((c)=>(c['drawer']??c['visible'])==true&&c['target']!='none'),
+      for(final value in sections.values.whereType<Map>())
+        for(final card in (value['cards'] as List? ?? []).whereType<Map>())
+          if(card['drawer']==true&&card['target']!='none')Map<String,dynamic>.from(card),
+    ];
+    final order={for(var i=0;i<rows.length;i++)rows[i]['id']:i};
+    rows.sort((a,b){
+      final result=((a['drawerOrder'] as int?)??10001).compareTo((b['drawerOrder'] as int?)??10001);
+      return result!=0?result:order[a['id']]!.compareTo(order[b['id']]!);
+    });
+    return rows;
+  }""")
+
+p='lib/design_contract.dart'
+rep(p,"      if(row['shape']!=null && !shapes.contains(row['shape']))","      final drawerOrder=row['drawerOrder'];\n      if(drawerOrder!=null&&(drawerOrder is! int||drawerOrder<0||drawerOrder>10000))throw const FormatException('ترتيب القائمة الجانبية غير صالح');\n      if(row['shape']!=null && !shapes.contains(row['shape']))")
+
+p='lib/custom_page_contract.dart'
+rep(p,"import 'dart:convert';","import 'dart:convert';\nimport 'manager_row_workflow.dart';")
+rep(p,"'addLabel','saveLabel'].contains(k)","'addLabel','saveLabel','beforeSaveWorkflow'].contains(k)")
+rep(p,"    if(!fs.any((f)=>f['visible']==true))throw const FormatException('أبقِ حقلاً واحداً ظاهراً على الأقل');","    if(!fs.any((f)=>f['visible']==true))throw const FormatException('أبقِ حقلاً واحداً ظاهراً على الأقل');\n    ManagerRowWorkflow.validate(page);")
+
+p='lib/custom_page.dart'
+rep(p,"import 'custom_page_contract.dart';","import 'custom_page_contract.dart';\nimport 'manager_row_workflow.dart';")
+rep(p,"_RecordForm(definition:d,initial:Map<String,dynamic>.from(row?['values'] as Map? ?? {}))","_RecordForm(definition:d,event:row==null?'create':'update',initial:Map<String,dynamic>.from(row?['values'] as Map? ?? {}))")
+rep(p,"const _RecordForm({required this.definition,required this.initial});final Map<String,dynamic> definition,initial;","const _RecordForm({required this.definition,required this.initial,required this.event});final Map<String,dynamic> definition,initial;final String event;")
+rep(p," void finish(){try{CustomPageContract.validateValues(widget.definition,values);Navigator.pop(context,values);}catch(e){setState(()=>error='$e');}}",""" bool finishing=false;
+ Future<void> finish()async{
+   if(finishing)return;setState(()=>finishing=true);
+   bool returned=false;
+   try{
+     final result=ManagerRowWorkflow.run(widget.definition,values,event:widget.event);
+     CustomPageContract.validateValues(widget.definition,result.values);
+     if(result.notices.isNotEmpty){
+       final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+         title:const Text('ملاحظات قواعد الحفظ'),content:Text(result.notices.join('\\n')),
+         actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('متابعة الحفظ'))]));
+       if(yes!=true)return;
+     }
+     if(!mounted)return;
+     returned=true;Navigator.pop(context,result.values);
+   }catch(e){if(mounted)setState(()=>error=e.toString());}
+   finally{if(mounted&&!returned)setState(()=>finishing=false);}
+ }""")
+rep(p,"FilledButton.icon(onPressed:finish,icon:const Icon(Icons.save_outlined)","FilledButton.icon(onPressed:finishing?null:finish,icon:const Icon(Icons.save_outlined)")
+
+
+pending['lib/manager_row_workflow.dart']=(here/'manager_row_workflow.dart').read_text(encoding='utf-8')
+pending['test/manager_row_workflow_test.dart']=(here/'manager_row_workflow_test.dart').read_text(encoding='utf-8')
 pending['modules/card_settings/lib/manager_appearance.dart']=(here/'manager_appearance.dart').read_text(encoding='utf-8')
 
 # Exact shared runtime and tests.

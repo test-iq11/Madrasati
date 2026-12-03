@@ -281,7 +281,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          flutter test --no-pub --reporter expanded test/studio_receiver_test.dart
+          flutter test --no-pub --reporter expanded test/studio_receiver_test.dart test/manager_row_workflow_test.dart
 
       - name: Verify approved premium Flutter homepage and navigation FIRST
         shell: bash
