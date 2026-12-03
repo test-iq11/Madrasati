@@ -313,21 +313,10 @@ pending['test/studio_receiver_test.dart']=(here/'studio_receiver_test.dart').rea
 # Retain the original navigation checks, and verify every actual stable card key.
 p='test/asilati/navigation_test.dart'
 s=read(p)
-pattern=r'\bfindsNWidgets\s*\(\s*7\s*\)\s*,?\s*\)\s*;'
-matches=list(re.finditer(pattern,s))
-if len(matches)!=1 or 'home-tools-grid' not in s:
-    raise SystemExit('Asilati navigation assertion anchor changed')
-m=matches[0]
-replacement=re.sub(r'findsNWidgets\s*\(\s*7\s*\)','findsNWidgets(10)',m.group(),count=1)
-replacement+="""
-      for (final tool in const ['exams','bank','templates','grades','plans','schedule','audio','formula','draw','table']) {
-        expect(find.descendant(of:find.byKey(const ValueKey('home-tools-grid')),
-          matching:find.byKey(ValueKey('home-tool-$tool'))),findsOneWidget,
-          reason:'Every original tool must remain present exactly once: $tool');
-      }
-"""
-pending[p]=s[:m.start()]+replacement+s[m.end():]
-
+old='final homeModules=[modules[0],modules[1],modules[8],modules[4],modules[5],modules[6],modules[7]];'
+new='final homeModules=[modules[0],modules[1],modules[8],modules[4],modules[5],modules[6],modules[7],modules[2],modules[3],modules[9]];'
+replace(p,old,new)
+# The original assertions already compare every key and preserve navigation tests.
 # Native Material cards often set their own color, radius and elevation.
 # An inherited theme or a decoration behind them cannot override those values.
 # Reconstruct only the direct Material surface, keeping its original child,
@@ -378,6 +367,37 @@ s=s.rstrip()[:-1]+"""
   });
 }
 """
+pending[p]=s
+
+
+# Apply individual styles on original text and icon widgets, in addition to
+# card/field/button surfaces. Preserve text semantics and callbacks.
+p='modules/card_settings/lib/studio_runtime.dart'
+s=pending[p]
+old="final s=<String,dynamic>{if(scope!=null)...ManagerAppearance.component(StudioScope.profile(context),scope!,'card'),...StudioScope.style(context,id)};"
+new="""final owner=scope??(id.split('/').length>1?id.split('/')[1]:'home');
+    final category=child is TextField||child is TextFormField?'input':child is DropdownButtonFormField||child is DropdownButton?'dropdown':child is ButtonStyleButton||child is IconButton?'button':child is Text?'typography':child is Material||child is Card?'card':null;
+    final s=<String,dynamic>{if(category!=null)...ManagerAppearance.component(StudioScope.profile(context),owner,category),...StudioScope.style(context,id)};"""
+if s.count(old)!=1:raise SystemExit('Studio profile scope anchor changed')
+s=s.replace(old,new)
+old="shape:shape==null?null:WidgetStatePropertyAll<OutlinedBorder>(shape),"
+new="""shape:shape==null?null:WidgetStatePropertyAll<OutlinedBorder>(shape),
+        minimumSize:s['height']==null?null:WidgetStatePropertyAll(Size(0,(s['height'] as num).toDouble())),
+        elevation:s['elevation']==null?null:WidgetStatePropertyAll((s['elevation'] as num).toDouble()),
+        textStyle:font==null?null:WidgetStatePropertyAll(TextStyle(fontSize:font,fontFamily:family)),
+        padding:s['padding']==null?null:WidgetStatePropertyAll(EdgeInsets.all(padding)),
+        iconSize:iconSize==null?null:WidgetStatePropertyAll(iconSize),"""
+if s.count(old)!=1:raise SystemExit('Studio button style anchor changed')
+s=s.replace(old,new)
+# When the original widget specifies a Material color, a gradient behind it
+# is not visible. Make the original surface transparent only for gradients.
+s=s.replace("original.type==MaterialType.transparency?original.color:bg??original.color,","original.type==MaterialType.transparency?original.color:gradient!=null?Colors.transparent:bg??original.color,")
+s=s.replace("bg!=null||shape!=null||shadow!=null||elevation!=null","bg!=null||gradient!=null||shape!=null||shadow!=null||elevation!=null")
+s=s.replace("surfaceTintColor:bg==null?original.surfaceTintColor:Colors.transparent,","surfaceTintColor:bg==null&&gradient==null?original.surfaceTintColor:Colors.transparent,")
+# Avoid double padding and forced height on fields/buttons; their theme
+# takes care of dimensions, leaving normal keyboard and focus behavior.
+s=s.replace("height:(s['height'] as num?)?.toDouble(),child:Stack","height:category=='button'||category=='input'||category=='dropdown'?null:(s['height'] as num?)?.toDouble(),child:Stack")
+s=s.replace("Padding(padding:EdgeInsets.all(padding),child:content)","Padding(padding:EdgeInsets.all(category=='button'?0:padding),child:content)")
 pending[p]=s
 
 for path,data in pending.items():
