@@ -62,7 +62,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Reconstruct and verify complete R17 source candidate
+      - name: Reconstruct and verify complete R18 source candidate
         shell: bash
         run: |
           set -euo pipefail
@@ -290,7 +290,7 @@ jobs:
           cmp lib/schedule_rules.dart modules/card_settings/lib/schedule_rules.dart
           python3 ci/check_native_element_catalog.py
           flutter test --no-pub test/unified_design_settings_test.dart test/native_element_catalog_test.dart test/native_appearance_test.dart test/workspace_design_test.dart test/advanced_workspace_store_test.dart test/advanced_forms_test.dart test/print_template_actions_test.dart test/recovery_compatibility_test.dart test/integration_audit_test.dart test/question_creation_defaults_test.dart test/list_creation_defaults_test.dart test/shared_module_settings_test.dart 2>&1 | tee "$RUNNER_TEMP/madrasati-ci-logs/receiver-tests.log"
-          flutter test --no-pub test/managed_rules_test.dart test/khattati_integration_test.dart 2>&1 | tee "$RUNNER_TEMP/madrasati-ci-logs/managed-rules.log"
+          flutter test --no-pub test/managed_rules_test.dart test/design_contract_test.dart test/asilati/arabic_math_test.dart 2>&1 | tee "$RUNNER_TEMP/madrasati-ci-logs/managed-rules.log"
 
       - name: Verify approved premium Flutter homepage and navigation FIRST
         shell: bash

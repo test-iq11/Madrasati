@@ -45,3 +45,28 @@ with zipfile.ZipFile(out, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9
 with zipfile.ZipFile(out) as z:
     assert z.testzip() is None
 print(f'R17 source verified: {len(source)} files; {len(delta)} changed files; SHA-256 manifest matched.')
+
+
+
+# R18: apply the exact locally reviewed patch after verifying the R17 manifest.
+# The complete resulting tree must match the reviewed local candidate.
+import subprocess, tempfile
+patch = delta_dir / 'r18.py'
+assert hashlib.sha256(patch.read_bytes()).hexdigest() == '85fe54bc0ca5501e5b4d3efed252ef1ffeaf6f0cf4459648362006aee580d4cd', 'R18 patch transport mismatch'
+with tempfile.TemporaryDirectory(prefix='madrasati-r18-') as tmp:
+    work = Path(tmp)
+    with zipfile.ZipFile(out) as z:
+        z.extractall(work)
+    subprocess.run([sys.executable, str(patch), str(work)], check=True)
+    entries = sorted((p.relative_to(work).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest())
+                     for p in work.rglob('*') if p.is_file() and '__pycache__' not in p.parts)
+    digest = hashlib.sha256(''.join(f'{name}\t{sha}\n' for name, sha in entries).encode()).hexdigest()
+    assert len(entries) == 509 and digest == '283c2e5ad3e1402101b61e208d86efc09b590ac189aa7514dc5598591fcd138e', f'R18 source tree mismatch: {len(entries)} {digest}'
+    replacement = out.with_suffix('.tmp')
+    with zipfile.ZipFile(replacement, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for name, _ in entries:
+            z.write(work / name, name)
+    with zipfile.ZipFile(replacement) as z:
+        assert z.testzip() is None
+    replacement.replace(out)
+print('R18 verified: 509 source files; requested removal and Arabic fraction fix included.')
