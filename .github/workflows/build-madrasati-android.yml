@@ -314,7 +314,7 @@ jobs:
           flutter pub get 2>&1 | tee "$RUNNER_TEMP/madrasati-ci-logs/sajli-pub-get.log"
           # These three cases failed in build #32. Test the real navigation,
           # grade persistence, nested app shell, and delete/undo behaviour.
-          flutter test --reporter expanded test/student_name_navigation_test.dart test/student_picker_grid_test.dart test/parent_report_layout_test.dart test/design_test.dart test/attendance_link_test.dart \
+          flutter test --reporter expanded test/student_name_navigation_test.dart test/student_picker_grid_test.dart test/parent_report_layout_test.dart test/design_test.dart test/attendance_link_test.dart test/studio_material_appearance_test.dart \
             2>&1 | tee "$RUNNER_TEMP/madrasati-ci-logs/sajli-profile-regression.log"
 
       - name: Verify GitHub manager authorization and library catalog FIRST

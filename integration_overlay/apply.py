@@ -282,6 +282,28 @@ pending['lib/manager_row_workflow.dart']=(here/'manager_row_workflow.dart').read
 pending['test/manager_row_workflow_test.dart']=(here/'manager_row_workflow_test.dart').read_text(encoding='utf-8')
 pending['modules/card_settings/lib/manager_appearance.dart']=(here/'manager_appearance.dart').read_text(encoding='utf-8')
 
+# Sajli uses material_ui 1.11, not Flutter's Material ThemeData.
+# Generate the same appearance implementation against Sajli's own widget types.
+# Share the inherited scope and ID validator; do not remove or disable customization.
+p='modules/sajli/lib/main.dart'
+replace(p,"import 'package:madrasati_cards/studio_runtime.dart';",
+        "import 'package:madrasati_cards/studio_runtime.dart' show StudioScope,StudioRuntime;\nimport 'studio_material_appearance.dart';")
+replace(p,"theme: StudioScope.theme(context,theme,'records'),",
+        "theme: SajliManagerAppearance.theme(theme,StudioScope.profile(context),'records'),")
+s=read(p)
+if s.count('StudioElement(')!=3:raise SystemExit('Sajli native element anchor count changed')
+pending[p]=s.replace('StudioElement(','SajliStudioElement(')
+appearance_source=(here/'manager_appearance.dart').read_text(encoding='utf-8')
+runtime_source=(here/'studio_runtime.dart').read_text(encoding='utf-8')
+if appearance_source.count("import 'package:flutter/material.dart';")!=1 or runtime_source.count('class StudioElement extends StatelessWidget')!=1:
+    raise SystemExit('Sajli material bridge source anchor changed')
+appearance_source=appearance_source.replace("import 'package:flutter/material.dart';","import 'package:material_ui/material_ui.dart';\nimport 'package:madrasati_cards/studio_runtime.dart' show StudioScope,StudioRuntime;")
+appearance_source=appearance_source.replace('ManagerAppearance','SajliManagerAppearance')
+element_source='class StudioElement extends StatelessWidget'+runtime_source.split('class StudioElement extends StatelessWidget',1)[1]
+element_source=element_source.replace('StudioElement','SajliStudioElement').replace('ManagerAppearance','SajliManagerAppearance')
+pending['modules/sajli/lib/studio_material_appearance.dart']=appearance_source+'\n'+element_source
+pending['modules/sajli/test/studio_material_appearance_test.dart']=(here/'sajli_material_appearance_test.dart').read_text(encoding='utf-8')
+
 # Exact shared runtime and tests.
 pending['modules/card_settings/lib/studio_runtime.dart']=(here/'studio_runtime.dart').read_text(encoding='utf-8')
 pending['test/studio_receiver_test.dart']=(here/'studio_receiver_test.dart').read_text(encoding='utf-8')
