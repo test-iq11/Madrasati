@@ -39,15 +39,16 @@ def expr(path, prefix, id):
     replace(path,old,old[:i]+'StudioElement(id:'+id+',child:'+old[i:-1]+');')
 # Parse and retain visual native overrides in the same validated document.
 p='lib/admin_design.dart';imp(p)
-replace(p,'this.customPages=const {}]);','this.customPages=const {},this.elementAppearance=const {}]);')
-replace(p,'final Map<String,dynamic> sections,customPages;','final Map<String,dynamic> sections,customPages,elementAppearance;')
-replace(p,"Map<String,dynamic>.from(d['customPages'] as Map? ?? {}));","Map<String,dynamic>.from(d['customPages'] as Map? ?? {}),StudioRuntime.read(d['elementAppearance']));")
+replace(p,"import 'design_contract.dart';","import 'design_contract.dart';\nimport 'package:madrasati_cards/manager_appearance.dart';")
+replace(p,'this.customPages=const {}]);','this.customPages=const {},this.elementAppearance=const {},this.appearance=const {}]);')
+replace(p,'final Map<String,dynamic> sections,customPages;','final Map<String,dynamic> sections,customPages,elementAppearance,appearance;')
+replace(p,"Map<String,dynamic>.from(d['customPages'] as Map? ?? {}));","Map<String,dynamic>.from(d['customPages'] as Map? ?? {}),StudioRuntime.read(d['elementAppearance']),ManagerAppearance.read(d[ManagerAppearance.key]));")
 p='lib/design_contract.dart'
-replace(p,"import 'custom_page_contract.dart';","import 'custom_page_contract.dart';\nimport 'package:madrasati_cards/studio_runtime.dart';")
-replace(p,'    migrateLegacy(d);','    migrateLegacy(d);\n    StudioRuntime.read(d[\'elementAppearance\']);')
+replace(p,"import 'custom_page_contract.dart';","import 'custom_page_contract.dart';\nimport 'package:madrasati_cards/studio_runtime.dart';\nimport 'package:madrasati_cards/manager_appearance.dart';")
+replace(p,'    migrateLegacy(d);','    migrateLegacy(d);\n    StudioRuntime.read(d[\'elementAppearance\']);\n    ManagerAppearance.read(d[ManagerAppearance.key]);')
 # Scope above the outer Navigator, including dialogs and all embedded apps.
 p='lib/main.dart';imp(p)
-replace(p,'        child: Stack(children: [\n          child!,','        child: StudioScope(styles:_remoteDesign?.elementAppearance??const {},child:Stack(children: [\n          child!,')
+replace(p,'        child: Stack(children: [\n          child!,','        child: StudioScope(styles:_remoteDesign?.elementAppearance??const {},appearance:_remoteDesign?.appearance??const {},child:Stack(children: [\n          child!,')
 replace(p,'        ]),\n      );\n    },\n    home: widget.recoveryRequired','        ])),\n      );\n    },\n    home: widget.recoveryRequired')
 # Questions: exact Manager IDs for common native fields, buttons, tool cards.
 p='lib/asilati/ui.dart'
@@ -113,7 +114,7 @@ replace(p,"return ListTile(title:Text('${r['title']}'),","return StudioElement(i
 replace(p,"onTap:()=>open(r));});}))]);","onTap:()=>open(r)));});}))]);")
 # Offline import: local selection persists separately from published settings.
 p='lib/main.dart'
-replace(p,"import 'custom_page.dart';","import 'custom_page.dart';\nimport 'dart:io';\nimport 'picker_compat.dart';\nimport 'package:file_picker/file_picker.dart' show FileType;")
+replace(p,"import 'custom_page.dart';","import 'custom_page.dart';\nimport 'backup_cipher.dart';\nimport 'backup_password.dart';\nimport 'package:file_picker/file_picker.dart' show FilePicker,FileType;")
 replace(p,"  bool _designLoading=false;","  bool _designLoading=false;\n  static const _localDesignKey='madrasati.admin.design.local.v1';\n  bool _localDesignBusy=false;")
 replace(p,"    if(_designLoading||AdminDesign.repo.isEmpty","    if(_prefs.containsKey(_localDesignKey)||_localDesignBusy||_designLoading||AdminDesign.repo.isEmpty")
 replace(p,"if(mounted)setState(()=>_remoteDesign=design);","if(mounted&&!_prefs.containsKey(_localDesignKey)&&!_localDesignBusy)setState(()=>_remoteDesign=design);")
@@ -122,13 +123,22 @@ replace(p,"  Future<void> _removeOldOwner() async {",'''  Future<void> _importLo
     if(_localDesignBusy||_appLocked)return;
     setState(()=>_localDesignBusy=true);
     try {
-      final picked=await pickLegacyFiles(type:FileType.custom,allowedExtensions:['json']);
-      if(picked==null||picked.files.isEmpty)return;
-      final path=picked.files.single.path;
-      if(path==null)throw const FormatException('تعذر الوصول إلى الملف المحلي');
-      final file=File(path);
-      if(await file.length()>262144)throw const FormatException('حجم إعدادات التصميم كبير');
-      final raw=await file.readAsString();
+      final file=await FilePicker.pickFile(type:FileType.custom,allowedExtensions:['json','mdsb']);
+      if(file==null)return;
+      final length=await file.length();
+      if(length==null||length>262144+BackupCipher.overhead)throw const FormatException('حجم إعدادات التصميم كبير');
+      final bytes=await file.readAsBytes();
+      if(bytes.length>262144+BackupCipher.overhead)throw const FormatException('حجم إعدادات التصميم كبير');
+      String raw;
+      if(BackupCipher.isEncrypted(bytes)){
+        if(!mounted||_appLocked)return;
+        final password=await backupPassword(_dialogContext,creating:false);
+        if(password==null||!mounted)return;
+        raw=utf8.decode(await BackupCipher.decrypt(bytes,password));
+      }else{
+        if(file.name.toLowerCase().endsWith('.mdsb'))throw const FormatException('ملف التصميم المشفر غير صالح');
+        raw=utf8.decode(bytes);
+      }
       final design=AdminDesign.parse(raw);
       if(!mounted||_appLocked)return;
       final ok=await showDialog<bool>(context:_dialogContext,builder:(c)=>AlertDialog(
@@ -160,11 +170,51 @@ replace(p,"  Future<void> _removeOldOwner() async {",'''  Future<void> _importLo
 replace(p,"        _card('المظهر وألوان التطبيق', [",'''        _card('التوافق مع إدارة مدرستي', [
           ListTile(leading:const Icon(Icons.settings_suggest_outlined),title:Text(_prefs.containsKey(_localDesignKey)?'تصميم محلي':'تصميم منشور'),
             subtitle:Text('خصائص عناصر مسجلة: ${_remoteDesign?.elementAppearance.length??0} · التحكم المرئي تجريبي؛ المحركات المتقدمة غير مكتملة')),
-          ListTile(leading:const Icon(Icons.file_open_outlined),title:const Text('استيراد ملف تصميم JSON محلياً'),enabled:!_localDesignBusy,onTap:_localDesignBusy?null:_importLocalDesign),
+          ListTile(leading:const Icon(Icons.file_open_outlined),title:const Text('استيراد تصميم JSON أو MDSB محلياً'),enabled:!_localDesignBusy,onTap:_localDesignBusy?null:_importLocalDesign),
           if(_prefs.containsKey(_localDesignKey))ListTile(leading:const Icon(Icons.restore),title:const Text('العودة إلى التصميم المنشور'),enabled:!_localDesignBusy,onTap:_localDesignBusy?null:_returnToPublishedDesign),
         ]),
         const SizedBox(height: 10),
         _card('المظهر وألوان التطبيق', [''')
+
+# Original Manager profile engine is applied at the actual native MaterialApp
+# theme boundaries so nested module themes do not overwrite the configuration.
+p='lib/main.dart'
+replace(p,"import 'admin_design.dart';","import 'admin_design.dart';\nimport 'package:madrasati_cards/manager_appearance.dart';")
+replace(p,"theme: _theme(Brightness.light),","theme: ManagerAppearance.theme(_theme(Brightness.light),_remoteDesign?.appearance??const {},'home'),")
+replace(p,"darkTheme: _theme(Brightness.dark),","darkTheme: ManagerAppearance.theme(_theme(Brightness.dark),_remoteDesign?.appearance??const {},'home'),")
+replace(p,"Section.khattati => KhattatiCatalogPage(design:_remoteDesign?.section('khattati')??const {}),","Section.khattati => Theme(data:StudioScope.theme(context,Theme.of(context),'khattati'),child:KhattatiCatalogPage(design:_remoteDesign?.section('khattati')??const {})),")
+replace(p,"builder: (_) => TeacherHubPage(","builder: (c) => Theme(data:StudioScope.theme(c,Theme.of(c),'schoolTools'),child:TeacherHubPage(")
+replace(p,"onAnalytics: () => afterClose(() => _openTool(SchoolTool.statistics)),\n      ),","onAnalytics: () => afterClose(() => _openTool(SchoolTool.statistics)),\n      )),")
+p='modules/jadwali/lib/app/app.dart';imp(p)
+replace(p,"theme: buildAppTheme(\n        dark: widget.darkOverride ?? InterfaceSettings.instance.dark,\n        design: InterfaceSettings.instance.design,\n      ),","theme: StudioScope.theme(context,buildAppTheme(\n        dark: widget.darkOverride ?? InterfaceSettings.instance.dark,\n        design: InterfaceSettings.instance.design,\n      ),'schedule'),")
+p='modules/sajli/lib/main.dart';replace(p,'      theme: theme,',"      theme: StudioScope.theme(context,theme,'records'),")
+p='modules/library/lib/user/user_library_app.dart';replace(p,'      theme: theme,',"      theme: StudioScope.theme(context,theme,'library'),")
+p='lib/asilati/main.dart'
+replace(p,"theme:appTheme(false),darkTheme:appTheme(true),","theme:StudioScope.theme(c,appTheme(false),'questions'),darkTheme:StudioScope.theme(c,appTheme(true),'questions'),")
+# These constructors are compact and may be multiline. Scan matching
+# parentheses with strings and comments excluded; abort on drift.
+def wrap_theme(path,anchor,context,scope):
+    src=read(path)
+    if src.count(anchor)!=1:raise SystemExit('Theme anchor mismatch: '+path+' '+anchor)
+    start=src.index(anchor)+len(anchor)-1
+    depth=0
+    end=None
+    token=re.compile(r"//[^\n]*|/\*[\s\S]*?\*/|'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|[()]")
+    for match in token.finditer(src,start):
+        if match.group()=='(':depth+=1
+        elif match.group()==')':
+            depth-=1
+            if depth==0:end=match.end();break
+    if end is None:raise SystemExit('Unbalanced theme constructor: '+path)
+    at=src.index(anchor)
+    arg=src[at:end];before,expression=arg.split(':',1)
+    replace(path,arg,before+': StudioScope.theme('+context+','+expression.strip()+",'"+scope+"')")
+p='modules/bell/lib/main.dart';wrap_theme(p,'theme: ThemeData(','context','notifications')
+p='lib/qawaemi/main.dart';wrap_theme(p,'darkTheme:ThemeData(','context','lists');wrap_theme(p,'theme:ThemeData(','context','lists')
+# Khattati detail route requires its own theme because it uses the root Navigator.
+p='lib/khattati_catalog.dart'
+replace(p,'builder:(_)=>_PlanDetails(row:row,design:widget.design)','builder:(c)=>Theme(data:StudioScope.theme(c,Theme.of(c),\'khattati\'),child:_PlanDetails(row:row,design:widget.design))')
+pending['modules/card_settings/lib/manager_appearance.dart']=(here/'manager_appearance.dart').read_text(encoding='utf-8')
 
 # Exact shared runtime and tests.
 pending['modules/card_settings/lib/studio_runtime.dart']=(here/'studio_runtime.dart').read_text(encoding='utf-8')
