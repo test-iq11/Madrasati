@@ -307,6 +307,79 @@ pending['modules/sajli/test/studio_material_appearance_test.dart']=(here/'sajli_
 # Exact shared runtime and tests.
 pending['modules/card_settings/lib/studio_runtime.dart']=(here/'studio_runtime.dart').read_text(encoding='utf-8')
 pending['test/studio_receiver_test.dart']=(here/'studio_receiver_test.dart').read_text(encoding='utf-8')
+
+# The approved expanded Asilati tool collection has ten distinct native cards.
+# The archived regression expected the older seven-card collection.
+# Retain the original navigation checks, and verify every actual stable card key.
+p='test/asilati/navigation_test.dart'
+s=read(p)
+pattern=r'\bfindsNWidgets\s*\(\s*7\s*\)\s*,?\s*\)\s*;'
+matches=list(re.finditer(pattern,s))
+if len(matches)!=1 or 'home-tools-grid' not in s:
+    raise SystemExit('Asilati navigation assertion anchor changed')
+m=matches[0]
+replacement=re.sub(r'findsNWidgets\s*\(\s*7\s*\)','findsNWidgets(10)',m.group(),count=1)
+replacement+="""
+      for (final tool in const ['exams','bank','templates','grades','plans','schedule','audio','formula','draw','table']) {
+        expect(find.descendant(of:find.byKey(const ValueKey('home-tools-grid')),
+          matching:find.byKey(ValueKey('home-tool-$tool'))),findsOneWidget,
+          reason:'Every original tool must remain present exactly once: $tool');
+      }
+"""
+pending[p]=s[:m.start()]+replacement+s[m.end():]
+
+# Native Material cards often set their own color, radius and elevation.
+# An inherited theme or a decoration behind them cannot override those values.
+# Reconstruct only the direct Material surface, keeping its original child,
+# key and ink callbacks. Unconfigured elements retain their original widget.
+p='modules/card_settings/lib/studio_runtime.dart'
+s=pending[p]
+old='    final content=Theme(data:styled,child:media==null?child:MediaQuery(data:media.copyWith(textScaler:font==null?media.textScaler:TextScaler.linear(media.textScaler.scale(14)/14*font/14)),child:child));'
+new="""    Widget nativeChild=child;
+    final elevation=(s['elevation'] as num?)?.toDouble();
+    if(child is Material && (bg!=null||shape!=null||shadow!=null||elevation!=null)){
+      final original=child as Material;
+      nativeChild=Material(
+        key:original.key,type:original.type,
+        color:original.type==MaterialType.transparency?original.color:bg??original.color,
+        elevation:elevation??original.elevation,shadowColor:shadow??original.shadowColor,
+        surfaceTintColor:bg==null?original.surfaceTintColor:Colors.transparent,
+        textStyle:original.textStyle,
+        shape:shape??original.shape,
+        borderRadius:shape!=null?null:original.borderRadius,
+        borderOnForeground:original.borderOnForeground,
+        clipBehavior:original.clipBehavior,animationDuration:original.animationDuration,
+        child:original.child,
+      );
+    }
+    final content=Theme(data:styled,child:media==null?nativeChild:MediaQuery(data:media.copyWith(textScaler:font==null?media.textScaler:TextScaler.linear(media.textScaler.scale(14)/14*font/14)),child:nativeChild));"""
+if s.count(old)!=1:raise SystemExit('Native Material surface anchor changed')
+pending[p]=s.replace(old,new,1)
+
+p='test/studio_receiver_test.dart'
+s=pending[p]
+if not s.rstrip().endswith('}'):raise SystemExit('Studio test suite anchor changed')
+s=s.rstrip()[:-1]+"""
+  testWidgets('explicit native Material surface receives individual style and retains ink action',(tester)async{
+    var count=0;
+    const key=ValueKey('original-tool');
+    await tester.pumpWidget(MaterialApp(home:StudioScope(
+      styles:StudioRuntime.read({'native/questions/tool/formula':{'background':'#123456','radius':19,'elevation':3}}),
+      child:Scaffold(body:StudioElement(id:'native/questions/tool/formula',
+        child:Material(key:key,color:Colors.red,borderRadius:BorderRadius.circular(8),
+          child:InkWell(onTap:()=>count++,child:const SizedBox(width:100,height:60,child:Text('Formula')))))))));
+    final surface=tester.widget<Material>(find.byKey(key));
+    expect(surface.color,const Color(0xff123456));
+    expect(surface.elevation,3);
+    expect((surface.shape as RoundedRectangleBorder).borderRadius,BorderRadius.circular(19));
+    await tester.tap(find.text('Formula'));
+    expect(count,1);
+    expect(tester.takeException(),isNull);
+  });
+}
+"""
+pending[p]=s
+
 for path,data in pending.items():
     dest=root/path
     dest.parent.mkdir(parents=True,exist_ok=True)
