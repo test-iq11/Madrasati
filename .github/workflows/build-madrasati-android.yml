@@ -62,7 +62,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Reconstruct and verify complete R18 source candidate
+      - name: Reconstruct and verify complete R19 source candidate
         shell: bash
         run: |
           set -euo pipefail

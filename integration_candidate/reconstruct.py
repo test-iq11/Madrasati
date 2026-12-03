@@ -70,3 +70,26 @@ with tempfile.TemporaryDirectory(prefix='madrasati-r18-') as tmp:
         assert z.testzip() is None
     replacement.replace(out)
 print('R18 verified: 509 source files; requested removal and Arabic fraction fix included.')
+
+
+
+# R19: correct strongly typed test fixtures without weakening assertions.
+patch = delta_dir / 'r19.py'
+assert hashlib.sha256(patch.read_bytes()).hexdigest() == '677beca6152d1854e20b812fc5f85f9c5de61a9d74501ce834765ac09993ff96', 'R19 patch transport mismatch'
+with tempfile.TemporaryDirectory(prefix='madrasati-r19-') as tmp:
+    work = Path(tmp)
+    with zipfile.ZipFile(out) as z:
+        z.extractall(work)
+    subprocess.run([sys.executable, str(patch), str(work)], check=True)
+    entries = sorted((p.relative_to(work).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest())
+                     for p in work.rglob('*') if p.is_file() and '__pycache__' not in p.parts)
+    digest = hashlib.sha256(''.join(f'{name}\t{sha}\n' for name, sha in entries).encode()).hexdigest()
+    assert len(entries) == 509 and digest == 'fc1c4c3054873b2ae648f6925561358cc6080a5b7f693ccd99cd528025415f73', f'R19 source tree mismatch: {len(entries)} {digest}'
+    replacement = out.with_suffix('.tmp')
+    with zipfile.ZipFile(replacement, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for name, _ in entries:
+            z.write(work / name, name)
+    with zipfile.ZipFile(replacement) as z:
+        assert z.testzip() is None
+    replacement.replace(out)
+print('R19 verified: 509 source files; all R18 functionality retained.')
