@@ -14,8 +14,18 @@ def replace(path, old, new):
         raise SystemExit(f'Integration anchor mismatch: {path}: {old[:120]} ({s.count(old)})')
     pending[path]=s.replace(old,new,1)
 def imp(path):
+    # Dart part files inherit imports from their owning library.
+    # Adding an import to a part is invalid Dart. Resolve the relative owner.
+    source=read(path)
+    part=re.match(r"\s*part of\s+['\"]([^'\"]+)['\"]\s*;",source)
+    if part:
+        owner=(root/Path(path).parent/part.group(1)).resolve()
+        owner_path=owner.relative_to(root).as_posix()
+        if owner_path==path:raise SystemExit(f'Invalid self-owned Dart part: {path}')
+        imp(owner_path)
+        return
     a="import 'package:madrasati_cards/studio_runtime.dart';"
-    if a in read(path):return
+    if a in source:return
     replace(path,"import 'package:flutter/material.dart';","import 'package:flutter/material.dart';\n"+a)
 def expr(path, prefix, id):
     imp(path)
