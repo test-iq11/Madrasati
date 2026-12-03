@@ -93,3 +93,30 @@ with tempfile.TemporaryDirectory(prefix='madrasati-r19-') as tmp:
         assert z.testzip() is None
     replacement.replace(out)
 print('R19 verified: 509 source files; all R18 functionality retained.')
+
+
+
+# R20: remove the two unused shown names reported by Flutter analysis.
+# Preserve the original warning gate, native type adapters and all tests.
+with tempfile.TemporaryDirectory(prefix='madrasati-r20-') as tmp:
+    work = Path(tmp)
+    with zipfile.ZipFile(out) as z:
+        z.extractall(work)
+    native = work / 'modules/card_settings/lib/native_element.dart'
+    text = native.read_text(encoding='utf-8')
+    old = 'as material show DataTable, DataColumn, DataRow, DataCell, WidgetStateProperty, WidgetState;'
+    new = 'as material show DataTable, DataRow, WidgetStateProperty, WidgetState;'
+    assert text.count(old) == 1, 'R20 import anchor mismatch'
+    native.write_text(text.replace(old,new), encoding='utf-8')
+    entries = sorted((p.relative_to(work).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest())
+                     for p in work.rglob('*') if p.is_file() and '__pycache__' not in p.parts)
+    digest = hashlib.sha256(''.join(f'{name}\t{sha}\n' for name, sha in entries).encode()).hexdigest()
+    assert len(entries) == 509 and digest == 'dc8285312ee1be39382be8925c07ec3f7b279eb5170534c5a8c7c0da8bf940fd', f'R20 source tree mismatch: {len(entries)} {digest}'
+    replacement = out.with_suffix('.tmp')
+    with zipfile.ZipFile(replacement, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for name, _ in entries:
+            z.write(work / name, name)
+    with zipfile.ZipFile(replacement) as z:
+        assert z.testzip() is None
+    replacement.replace(out)
+print('R20 verified: 509 source files; unused native imports removed.')
