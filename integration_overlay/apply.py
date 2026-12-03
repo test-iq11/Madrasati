@@ -565,6 +565,210 @@ void main(){
 }
 """
 
+
+# Additional actual native helper controls, preserving their original callback.
+for path,prefix,identity in [
+ ('lib/asilati/ui.dart','Widget heading(', "StudioRuntime.roleId('questions','heading',title)"),
+ ('lib/qawaemi/main.dart','Widget btn(', "StudioRuntime.roleId('lists','button',text)"),
+ ('lib/qawaemi/main.dart','Widget tile(', "StudioRuntime.roleId('lists','tile',label)"),
+ ('lib/qawaemi/main.dart','Widget hubCard(', "'native/lists/hubCard/'+i.toString()"),
+ ('modules/sajli/lib/main.dart','Widget toggled(', "StudioRuntime.roleId('records','toggle',key)"),
+]:
+    # All are one-line expression helpers in the pinned source; preserve a
+    # material_ui-native wrapper for Sajli rather than Flutter ThemeData.
+    rows=[l for l in read(path).splitlines() if l.lstrip().startswith(prefix)]
+    if len(rows)!=1 or not rows[0].endswith(';') or '=>' not in rows[0]:
+        continue
+    old=rows[0];i=old.index('=>')+2
+    wrapper='SajliStudioElement' if path.startswith('modules/sajli/') else 'StudioElement'
+    replace(path,old,old[:i]+wrapper+'(id:'+identity+',child:'+old[i:-1]+');')
+
+# Stable identities exposed to the real settings editor, without any school
+# values or personal records. Fixed source IDs are discoverable before opening
+# a screen; dynamic role IDs are registered when their native widget mounts.
+p='modules/card_settings/lib/studio_runtime.dart'
+s=pending[p]
+ids=set()
+for path,source in pending.items():
+    if path.startswith(('lib/','modules/')) and path.endswith('.dart'):
+        ids.update(re.findall(r"'(native/[A-Za-z0-9_:/-]+)'",source))
+for name in ['exams','bank','templates','grades','plans','schedule','audio','formula','draw','table']:
+    ids.add('native/questions/tool/'+name)
+ids={i for i in ids if not i.endswith('/')}
+declaration="  static final Set<String> _registered={"+','.join(repr(i) for i in sorted(ids))+"};\n  static List<String> get registeredIds=>_registered.toList()..sort();\n  static void register(String id){if(_id.hasMatch(id))_registered.add(id);}\n"
+s=s.replace('class StudioRuntime {\n','class StudioRuntime {\n'+declaration,1)
+s=s.replace('    final owner=scope??','    StudioRuntime.register(id);\n    final owner=scope??',1)
+
+# Explicitly styled native Card, Container, Text and Icon override local
+# style values which inherited ThemeData alone cannot override.
+old="    final content=Theme(data:styled,child:media==null?nativeChild:MediaQuery"
+new="""    if(child is Text && child.data!=null && (fg!=null||font!=null||family!=null)){
+      final original=child as Text;
+      nativeChild=Text(original.data!,key:original.key,
+        style:(original.style??const TextStyle()).copyWith(color:fg,fontSize:font,fontFamily:family),
+        strutStyle:original.strutStyle,textAlign:original.textAlign,textDirection:original.textDirection,
+        locale:original.locale,softWrap:original.softWrap,overflow:original.overflow,
+        textScaler:original.textScaler,maxLines:original.maxLines,semanticsLabel:original.semanticsLabel,
+        textWidthBasis:original.textWidthBasis,textHeightBehavior:original.textHeightBehavior,
+        selectionColor:original.selectionColor);
+    }
+    if(child is Icon && (fg!=null||iconSize!=null)){
+      final original=child as Icon;
+      nativeChild=Icon(original.icon,key:original.key,size:iconSize??original.size,color:fg??original.color,
+        semanticLabel:original.semanticLabel,textDirection:original.textDirection,
+        fill:original.fill,weight:original.weight,grade:original.grade,opticalSize:original.opticalSize,
+        shadows:original.shadows,applyTextScaling:original.applyTextScaling);
+    }
+    if(child is Card && (bg!=null||gradient!=null||shape!=null||shadow!=null||elevation!=null)){
+      final original=child as Card;
+      nativeChild=Card(key:original.key,color:gradient==null?bg??original.color:Colors.transparent,
+        shadowColor:shadow??original.shadowColor,surfaceTintColor:bg==null&&gradient==null?original.surfaceTintColor:Colors.transparent,
+        elevation:elevation??original.elevation,shape:shape??original.shape,
+        borderOnForeground:original.borderOnForeground,margin:original.margin,clipBehavior:original.clipBehavior,
+        semanticContainer:original.semanticContainer,child:original.child);
+    }
+    if(child is Container && (child.decoration==null||child.decoration is BoxDecoration) &&
+       (bg!=null||gradient!=null||radius!=null||border!=null||shadow!=null)){
+      final original=child as Container;
+      final old=original.decoration as BoxDecoration? ?? BoxDecoration(color:original.color);
+      final box=old.copyWith(color:gradient==null?bg??old.color:Colors.transparent,
+        borderRadius:radius!=null&&old.shape!=BoxShape.circle?r:old.borderRadius,
+        gradient:gradient==null?old.gradient:LinearGradient(colors:[bg??base.colorScheme.surface,gradient],transform:GradientRotation(((s['angle'] as num?)?.toDouble()??0)*3.141592653589793/180)),
+        border:border==null?old.border:Border.all(color:border,width:width),
+        boxShadow:shadow==null?old.boxShadow:[BoxShadow(color:shadow,blurRadius:(s['blur'] as num?)?.toDouble()??4,offset:Offset(0,(s['offset'] as num?)?.toDouble()??2))]);
+      nativeChild=Container(key:original.key,alignment:original.alignment,padding:original.padding,
+        decoration:box,foregroundDecoration:original.foregroundDecoration,constraints:original.constraints,
+        margin:original.margin,transform:original.transform,transformAlignment:original.transformAlignment,
+        clipBehavior:original.clipBehavior,child:original.child);
+    }
+    final content=Theme(data:styled,child:media==null?nativeChild:MediaQuery"""
+if s.count(old)!=1:raise SystemExit('Native surface adapter anchor changed')
+s=s.replace(old,new,1)
+pending[p]=s
+p='modules/sajli/lib/studio_material_appearance.dart'
+s=pending[p]
+old="  @override Widget build(BuildContext context){"
+if s.count(old)!=1:raise SystemExit('Sajli registered element anchor changed')
+pending[p]=s.replace(old,old+"\n    StudioRuntime.register(id);")
+
+# In-app edit and export of the canonical, versioned shared design. Values are
+# validated by both contracts before the settings state is changed.
+pending['lib/receiver_appearance_editor.dart']="""import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:madrasati_cards/manager_appearance.dart';
+import 'package:madrasati_cards/studio_runtime.dart';
+import 'unified_receiver_settings.dart';
+
+class ReceiverAppearanceEditor extends StatefulWidget{
+  const ReceiverAppearanceEditor({super.key,required this.raw});
+  final String raw;
+  @override State<ReceiverAppearanceEditor> createState()=>_ReceiverAppearanceEditorState();
+}
+class _ReceiverAppearanceEditorState extends State<ReceiverAppearanceEditor>{
+  late final document=Map<String,dynamic>.from(jsonDecode(widget.raw) as Map);
+  late final profile=ManagerAppearance.read(document['appearancePreview']);
+  late final elements=StudioRuntime.read(document['elementAppearance']);
+  String scope='home',component='card',search='';
+  String? selected,error;
+  bool individual=false;
+  Map<String,dynamic> get values=>individual?Map<String,dynamic>.from(elements[selected] as Map? ?? {}):ManagerAppearance.component(profile,scope,component);
+  void change(String key,Object? value){
+    setState((){
+      final next=values;
+      if(value==null){next.remove(key);}else{next[key]=value;}
+      if(individual){
+        if(selected==null)return;
+        if(next.isEmpty){elements.remove(selected);}else{elements[selected!]=next;}
+      }else{ManagerAppearance.setComponent(profile,scope,component,next);}
+      error=null;
+    });
+  }
+  Future<void> enterColor(String key)async{
+    final controller=TextEditingController(text:values[key]?.toString()??'#176B59');
+    final result=await showDialog<String>(context:context,builder:(c)=>AlertDialog(
+      title:Text(key),content:TextField(controller:controller,maxLength:7,textDirection:TextDirection.ltr,decoration:const InputDecoration(labelText:'#RRGGBB')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء')),FilledButton(onPressed:(){if(ManagerAppearance.colorPattern.hasMatch(controller.text))Navigator.pop(c,controller.text.toUpperCase());},child:const Text('تطبيق'))]));
+    controller.dispose();
+    if(mounted&&result!=null)change(key,result);
+  }
+  void save(){
+    try{
+      ManagerAppearance.read(profile);StudioRuntime.read(elements);
+      document['appearancePreview']=profile;
+      // Preserve actions and other non-visual metadata in the imported file.
+      final before=document['elementAppearance'] as Map? ?? {};
+      final merged=<String,dynamic>{};
+      for(final id in {...before.keys,...elements.keys}){
+        final original=before[id];
+        final next=<String,dynamic>{if(original is Map)for(final e in original.entries)if(!StudioRuntime.colors.contains(e.key)&&!StudioRuntime.bounds.containsKey(e.key)&&e.key!='family')e.key.toString():e.value,...Map<String,dynamic>.from(elements[id] as Map? ?? {})};
+        if(next.isNotEmpty)merged[id.toString()]=next;
+      }
+      document['elementAppearance']=merged;
+      Navigator.pop(context,UnifiedReceiverSettings.validate(jsonEncode(document)));
+    }catch(e){setState(()=>error=e.toString());}
+  }
+  @override Widget build(BuildContext context){
+    final ids={...StudioRuntime.registeredIds,...elements.keys}.where((id)=>id.startsWith('native/$scope/')&&id.toLowerCase().contains(search.toLowerCase())).take(200).toList()..sort();
+    final fields=(individual?{...StudioRuntime.colors,...StudioRuntime.bounds.keys,'family'}:ManagerAppearance.fields[component]!).toList()..sort();
+    final current=values;
+    return Scaffold(appBar:AppBar(title:const Text('محرر المظهر المشترك'),actions:[TextButton(onPressed:save,child:const Text('حفظ'))]),
+      body:ListView(padding:const EdgeInsets.all(16),children:[
+        SwitchListTile(title:const Text('تخصيص عنصر فردي'),value:individual,onChanged:(v)=>setState((){individual=v;selected=null;})),
+        DropdownButtonFormField<String>(key:ValueKey(scope),initialValue:scope,items:[for(final s in ManagerAppearance.scopes)DropdownMenuItem(value:s,child:Text(s))],onChanged:(v)=>setState((){scope=v!;selected=null;})),
+        if(!individual)DropdownButtonFormField<String>(initialValue:component,items:[for(final e in ManagerAppearance.components.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:(v)=>setState(()=>component=v!)),
+        if(individual)...[
+          TextField(decoration:const InputDecoration(labelText:'بحث في المعرّفات الأصلية'),onChanged:(v)=>setState(()=>search=v)),
+          for(final id in ids)ListTile(selected:selected==id,title:Text(id),onTap:()=>setState(()=>selected=id),trailing:IconButton(icon:const Icon(Icons.copy),onPressed:()=>Clipboard.setData(ClipboardData(text:id)))),
+          if(selected!=null)Text('العنصر المحدد: $selected'),
+        ],
+        if(!individual||selected!=null)...[
+          StudioScope(styles:individual?{selected!:current}:{},appearance:individual?{}:{scope:{component:current}},
+            child:Theme(data:ManagerAppearance.theme(Theme.of(context),individual?{}:{scope:{component:current}},scope),
+              child:StudioElement(id:individual?selected!:'native/home/preview',scope:scope,child:Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(children:[const Text('معاينة'),const TextField(decoration:InputDecoration(labelText:'حقل')),FilledButton(onPressed:(){},child:const Text('زر'))])))))),
+          for(final k in fields)
+            if(ManagerAppearance.colors.contains(k))ListTile(title:Text(k),subtitle:Text(current[k]?.toString()??'افتراضي'),leading:CircleAvatar(backgroundColor:ManagerAppearance.color(current,k)),onTap:()=>enterColor(k),trailing:IconButton(onPressed:()=>change(k,null),icon:const Icon(Icons.restore)))
+            else if((individual?StudioRuntime.bounds:ManagerAppearance.ranges).containsKey(k))Builder(builder:(_){
+              final range=(individual?StudioRuntime.bounds:ManagerAppearance.ranges)[k]!;
+              final min=!individual&&component=='drawer'&&k=='width'?240.0:range.first;
+              final max=!individual&&component=='drawer'&&k=='width'?360.0:!individual&&component=='card'&&k=='height'?480.0:range.last;
+              return Column(children:[ListTile(title:Text(k),subtitle:Text(current[k]?.toString()??'افتراضي'),trailing:IconButton(icon:const Icon(Icons.restore),onPressed:()=>change(k,null))),Slider(min:min,max:max,value:((current[k] as num?)?.toDouble()??min).clamp(min,max).toDouble(),onChanged:(v)=>change(k,v.round()))]);
+            })
+            else if(ManagerAppearance.flags.contains(k))SwitchListTile(title:Text(k),value:current[k]==true,onChanged:(v)=>change(k,v))
+            else if(k=='family')DropdownButtonFormField<String>(key:ValueKey('$scope/$component/$selected/family'),initialValue:current[k] as String?,decoration:const InputDecoration(labelText:'الخط'),items:[for(final name in ManagerAppearance.families)DropdownMenuItem(value:name,child:Text(name))],onChanged:(v)=>change(k,v))
+            else if(k=='headerTitle')TextFormField(key:ValueKey('$scope/$component/header'),initialValue:current[k] as String?,maxLength:80,onChanged:(v)=>change(k,v),decoration:const InputDecoration(labelText:'عنوان القائمة')),
+          OutlinedButton(onPressed:(){for(final k in current.keys.toList())change(k,null);},child:const Text('إعادة العنصر إلى المظهر الأصلي')),
+        ],
+        if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+        FilledButton(onPressed:save,child:const Text('حفظ المظهر محلياً')),
+      ]));
+  }
+}
+"""
+p='lib/main.dart'
+s=read(p)
+s=s.replace("import 'unified_receiver_settings.dart';","import 'unified_receiver_settings.dart';\nimport 'receiver_appearance_editor.dart';",1)
+anchor="  Future<void> _exportUnifiedDesign({required bool encrypted})async{"
+method="""  Future<void> _editUnifiedAppearance()async{
+    if(_localDesignBusy||_designLoading||_appLocked||_presentation)return;
+    final raw=_unifiedDesign.active;
+    if(raw==null){_message('استورد تصميماً أو اختر التصميم المنشور أولاً');return;}
+    setState(()=>_localDesignBusy=true);
+    try{
+      final edited=await Navigator.of(_dialogContext).push<String>(MaterialPageRoute(builder:(_)=>ReceiverAppearanceEditor(raw:raw)));
+      if(edited==null||!mounted||_appLocked||_presentation)return;
+      await _commitUnifiedDesign(_unifiedDesign.importLocal(edited));
+    }catch(e){if(mounted)_message('تعذر حفظ المظهر: $e');}
+    finally{if(mounted)setState(()=>_localDesignBusy=false);}
+  }
+"""
+if s.count(anchor)!=1:raise SystemExit('Appearance editor action anchor changed')
+s=s.replace(anchor,method+anchor,1)
+anchor="ListTile(leading:const Icon(Icons.upload_file),title:const Text('تصدير إعدادات JSON')"
+if s.count(anchor)!=1:raise SystemExit('Appearance editor entry anchor changed')
+s=s.replace(anchor,"ListTile(leading:const Icon(Icons.palette_outlined),title:const Text('محرر المظهر ومعرفات العناصر'),enabled:!_localDesignBusy,onTap:_editUnifiedAppearance),\n           "+anchor,1)
+pending[p]=s
+
 for path,data in pending.items():
     dest=root/path
     dest.parent.mkdir(parents=True,exist_ok=True)
