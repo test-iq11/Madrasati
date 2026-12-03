@@ -26,7 +26,9 @@ def imp(path):
         return
     a="import 'package:madrasati_cards/studio_runtime.dart';"
     if a in source:return
-    replace(path,"import 'package:flutter/material.dart';","import 'package:flutter/material.dart';\n"+a)
+    matches=re.findall(r"(?m)^import ['\"]package:(?:flutter/material|material_ui/material_ui)\.dart['\"];$",read(path))
+    if len(matches)!=1:raise SystemExit('No unique material import: '+path)
+    replace(path,matches[0],matches[0]+"\n"+a)
 def expr(path, prefix, id):
     imp(path)
     rows=[l for l in read(path).splitlines() if l.lstrip().startswith(prefix)]
@@ -93,6 +95,76 @@ replace(p,"_catalogCard(LibraryCatalog.name(subject),'${_visibleBooks(subjectId:
 replace(p,"()=>_go('books',stageId:_stageId,gradeId:_gradeId,subjectId:subject['id'].toString()))]),","()=>_go('books',stageId:_stageId,gradeId:_gradeId,subjectId:subject['id'].toString())))]),")
 replace(p,"Expanded(child: FilledButton(style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4), backgroundColor: const Color(0xff336f9b), minimumSize: const Size(0, 32)), onPressed: () => _read(book), child: const Text('قراءة', style: TextStyle(fontSize: 11))))","Expanded(child: StudioElement(id:'native/library/readBook',child:FilledButton(style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4), backgroundColor: const Color(0xff336f9b), minimumSize: const Size(0, 32)), onPressed: () => _read(book), child: const Text('قراءة', style: TextStyle(fontSize: 11)))))")
 replace(p,"Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4), minimumSize: const Size(0, 32)), onPressed: valid ? () => _download(book) : null, child: const Text('حفظ', style: TextStyle(fontSize: 11))))","Expanded(child: StudioElement(id:'native/library/downloadBook',child:OutlinedButton(style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4), minimumSize: const Size(0, 32)), onPressed: valid ? () => _download(book) : null, child: const Text('حفظ', style: TextStyle(fontSize: 11)))))")
+
+# Bell: real lesson tile, not an independent demonstration.
+p='modules/bell/lib/main.dart';imp(p)
+replace(p,'  }) => LessonTile(\n    lesson: lesson,',"  }) => StudioElement(id:'native/notifications/lesson',child:LessonTile(\n    lesson: lesson,")
+replace(p,"        ? () => _lessonActions(lesson, index, date: date)\n        : onTap,\n  );","        ? () => _lessonActions(lesson, index, date: date)\n        : onTap,\n  ));")
+# Timetable: connect the real automatic solver entry in both original surfaces.
+p='modules/jadwali/lib/features/timetable/timetable_page.dart';imp(p)
+for old in [
+    "FilledButton.icon(\n          onPressed: _isGenerating ? null : _generateAutomatically,\n          icon: const Icon(Icons.auto_awesome),\n          label: Text(_isGenerating ? 'جارٍ البحث…' : 'إصلاح الجدول ثم تحسينه'),\n        )",
+    "FilledButton.icon(\n            onPressed: _isGenerating ? null : _generateAutomatically,\n            icon: const Icon(Icons.auto_awesome_outlined, size: 16),\n            label: Text(_isGenerating ? 'جارٍ التوزيع…' : 'توزيع الحصص'),\n          )",
+]:
+    replace(p,old,"StudioElement(id:'native/schedule/distribute',child:"+old+")")
+# Khattati: the existing catalog reader is not the full independent planner.
+p='lib/khattati_catalog.dart';imp(p)
+replace(p,"return ListTile(title:Text('${r['title']}'),","return StudioElement(id:'native/khattati/lesson',child:ListTile(title:Text('${r['title']}'),")
+replace(p,"onTap:()=>open(r));});}))]);","onTap:()=>open(r)));});}))]);")
+# Offline import: local selection persists separately from published settings.
+p='lib/main.dart'
+replace(p,"import 'custom_page.dart';","import 'custom_page.dart';\nimport 'dart:io';\nimport 'picker_compat.dart';\nimport 'package:file_picker/file_picker.dart' show FileType;")
+replace(p,"  bool _designLoading=false;","  bool _designLoading=false;\n  static const _localDesignKey='madrasati.admin.design.local.v1';\n  bool _localDesignBusy=false;")
+replace(p,"    if(_designLoading||AdminDesign.repo.isEmpty","    if(_prefs.containsKey(_localDesignKey)||_localDesignBusy||_designLoading||AdminDesign.repo.isEmpty")
+replace(p,"if(mounted)setState(()=>_remoteDesign=design);","if(mounted&&!_prefs.containsKey(_localDesignKey)&&!_localDesignBusy)setState(()=>_remoteDesign=design);")
+replace(p,"try{final raw=_prefs.getString('madrasati.admin.design.v1');if(raw!=null)_remoteDesign=AdminDesign.parse(raw);}catch(_){}","try{final raw=_prefs.getString(_localDesignKey)??_prefs.getString('madrasati.admin.design.v1');if(raw!=null)_remoteDesign=AdminDesign.parse(raw);}catch(_){}")
+replace(p,"  Future<void> _removeOldOwner() async {",'''  Future<void> _importLocalDesign() async {
+    if(_localDesignBusy||_appLocked)return;
+    setState(()=>_localDesignBusy=true);
+    try {
+      final picked=await pickLegacyFiles(type:FileType.custom,allowedExtensions:['json']);
+      if(picked==null||picked.files.isEmpty)return;
+      final path=picked.files.single.path;
+      if(path==null)throw const FormatException('تعذر الوصول إلى الملف المحلي');
+      final file=File(path);
+      if(await file.length()>262144)throw const FormatException('حجم إعدادات التصميم كبير');
+      final raw=await file.readAsString();
+      final design=AdminDesign.parse(raw);
+      if(!mounted||_appLocked)return;
+      final ok=await showDialog<bool>(context:_dialogContext,builder:(c)=>AlertDialog(
+        title:const Text('استيراد تصميم من إدارة مدرستي'),
+        content:Text('سيُحفظ التصميم محلياً دون تغيير سجلات المدرسة. عناصر التصميم الفردية المقروءة: ${design.elementAppearance.length}. إعدادات الوظائف المتقدمة غير المدعومة لا تُنفّذ في هذا الإصدار التجريبي.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('تطبيق التصميم'))],
+      ));
+      if(ok!=true||!mounted||_appLocked)return;
+      if(!await _prefs.setString(_localDesignKey,raw))throw StateError('تعذر حفظ التصميم');
+      if(mounted)setState(()=>_remoteDesign=design);
+    }catch(e){if(mounted)_message('تعذر استيراد التصميم: $e');}
+    finally{if(mounted)setState(()=>_localDesignBusy=false);else _localDesignBusy=false;}
+  }
+  Future<void> _returnToPublishedDesign() async {
+    if(_localDesignBusy||_appLocked)return;
+    setState(()=>_localDesignBusy=true);
+    try{
+      AdminDesign? published;
+      final raw=_prefs.getString('madrasati.admin.design.v1');
+      if(raw!=null){try{published=AdminDesign.parse(raw);}catch(_){}}
+      if(!await _prefs.remove(_localDesignKey))throw StateError('تعذر إزالة اختيار التصميم المحلي');
+      if(mounted)setState(()=>_remoteDesign=published);
+      _lastDesignCheck=null;
+    }catch(e){if(mounted)_message('$e');}
+    finally{if(mounted)setState(()=>_localDesignBusy=false);else _localDesignBusy=false;}
+    if(mounted)await _refreshDesign();
+  }
+  Future<void> _removeOldOwner() async {''')
+replace(p,"        _card('المظهر وألوان التطبيق', [",'''        _card('التوافق مع إدارة مدرستي', [
+          ListTile(leading:const Icon(Icons.settings_suggest_outlined),title:Text(_prefs.containsKey(_localDesignKey)?'تصميم محلي':'تصميم منشور'),
+            subtitle:Text('خصائص عناصر مسجلة: ${_remoteDesign?.elementAppearance.length??0} · التحكم المرئي تجريبي؛ المحركات المتقدمة غير مكتملة')),
+          ListTile(leading:const Icon(Icons.file_open_outlined),title:const Text('استيراد ملف تصميم JSON محلياً'),enabled:!_localDesignBusy,onTap:_localDesignBusy?null:_importLocalDesign),
+          if(_prefs.containsKey(_localDesignKey))ListTile(leading:const Icon(Icons.restore),title:const Text('العودة إلى التصميم المنشور'),enabled:!_localDesignBusy,onTap:_localDesignBusy?null:_returnToPublishedDesign),
+        ]),
+        const SizedBox(height: 10),
+        _card('المظهر وألوان التطبيق', [''')
 
 # Exact shared runtime and tests.
 pending['modules/card_settings/lib/studio_runtime.dart']=(here/'studio_runtime.dart').read_text(encoding='utf-8')
