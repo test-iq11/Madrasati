@@ -400,6 +400,171 @@ s=s.replace("height:(s['height'] as num?)?.toDouble(),child:Stack","height:categ
 s=s.replace("Padding(padding:EdgeInsets.all(padding),child:content)","Padding(padding:EdgeInsets.all(category=='button'?0:padding),child:content)")
 pending[p]=s
 
+
+# Fix the typed fixture, not the legacy-route safety assertion. The source ZIP
+# may use an inferred Map<String,Object> list. Copy its records to dynamic maps.
+p='test/design_contract_test.dart'
+s=read(p)
+anchor="(d['cards'] as List).add(legacy('custom_1795995612284'));"
+if s.count(anchor)!=1:raise SystemExit('Legacy Khattati regression fixture anchor changed')
+pending[p]=s.replace(anchor,"d['cards']=<Map<String,dynamic>>[for(final row in d['cards'] as List) Map<String,dynamic>.from(row as Map),legacy('custom_1795995612284')];")
+
+# One atomic, validated settings state shared by the local and published sources.
+# The raw canonical design is retained, including recognized advanced settings.
+pending['lib/unified_receiver_settings.dart']="""import 'dart:convert';
+import 'dart:typed_data';
+import 'admin_design.dart';
+import 'design_contract.dart';
+import 'backup_cipher.dart';
+
+class UnifiedReceiverSettings {
+  static const key='madrasati.admin.design.state.v2';
+  static const oldLocal='madrasati.admin.design.local.v1';
+  static const oldPublished='madrasati.admin.design.v1';
+  static const limit=262144;
+  final String? local,published,previous;
+  final bool useLocal;
+  const UnifiedReceiverSettings({this.local,this.published,this.previous,this.useLocal=false});
+  String? get active=>useLocal?local:published;
+  static String validate(String raw){
+    if(utf8.encode(raw).length>limit)throw const FormatException('حجم الإعدادات كبير');
+    final document=DesignContract.parse(raw);
+    AdminDesign.parse(jsonEncode(document));
+    return jsonEncode(document);
+  }
+  static String? safe(Object? raw){
+    if(raw is! String)return null;
+    try{return validate(raw);}catch(_){return null;}
+  }
+  factory UnifiedReceiverSettings.load(String? stored,{String? legacyLocal,String? legacyPublished}){
+    if(stored!=null){
+      try{
+        final d=jsonDecode(stored);
+        if(d is Map&&d['schema']==1&&d['useLocal'] is bool){
+          final l=safe(d['local']);
+          return UnifiedReceiverSettings(local:l,published:safe(d['published']),previous:safe(d['previous']),useLocal:l!=null&&d['useLocal']==true);
+        }
+      }catch(_){}
+    }
+    final l=safe(legacyLocal);
+    return UnifiedReceiverSettings(local:l,published:safe(legacyPublished),useLocal:l!=null);
+  }
+  String encode()=>jsonEncode({'schema':1,'local':local,'published':published,'previous':previous,'useLocal':useLocal});
+  UnifiedReceiverSettings importLocal(String raw)=>UnifiedReceiverSettings(local:validate(raw),published:published,previous:local??published,useLocal:true);
+  UnifiedReceiverSettings receive(String raw)=>UnifiedReceiverSettings(local:local,published:validate(raw),previous:previous,useLocal:useLocal);
+  UnifiedReceiverSettings select(bool localMode)=>UnifiedReceiverSettings(local:local,published:published,previous:previous,useLocal:localMode&&local!=null);
+  UnifiedReceiverSettings undo()=>previous==null?this:UnifiedReceiverSettings(local:previous,published:published,previous:local,useLocal:true);
+  static Future<String> decode(Uint8List bytes,{String? password,bool encryptedExtension=false})async{
+    if(bytes.isEmpty||bytes.length>limit+BackupCipher.overhead)throw const FormatException('ملف كبير أو فارغ');
+    final encrypted=BackupCipher.isEncrypted(bytes);
+    if(encryptedExtension&&!encrypted)throw const FormatException('ملف MDSB غير صالح');
+    if(encrypted&&password==null)throw const FormatException('كلمة المرور مطلوبة');
+    return validate(utf8.decode(encrypted?await BackupCipher.decrypt(bytes,password!):bytes));
+  }
+  static Future<Uint8List> export(String raw,{String? password})async{
+    final bytes=Uint8List.fromList(utf8.encode(validate(raw)));
+    return password==null?bytes:BackupCipher.encrypt(bytes,password);
+  }
+}
+"""
+p='lib/main.dart'
+s=read(p)
+start=s.index("  AdminDesign? _remoteDesign;")
+end=s.index("  Future<void> _removeOldOwner() async {",start)
+block=s[start:end]
+if "_localDesignKey" not in block or "_returnToPublishedDesign" not in block:raise SystemExit('Receiver settings block changed')
+# Retain compatible file picker implementation and authentication guard, replacing
+# only the persistence and source selection logic.
+block=block.replace("static const _localDesignKey='madrasati.admin.design.local.v1';","UnifiedReceiverSettings _unifiedDesign=const UnifiedReceiverSettings();")
+block=block.replace("_prefs.containsKey(_localDesignKey)","_unifiedDesign.useLocal")
+block=block.replace("final design=AdminDesign.parse(raw);await _prefs.setString('madrasati.admin.design.v1',raw);if(mounted&&!_unifiedDesign.useLocal&&!_localDesignBusy)setState(()=>_remoteDesign=design);","if(!_unifiedDesign.useLocal&&!_localDesignBusy)await _commitUnifiedDesign(_unifiedDesign.receive(raw));")
+block=block.replace("if(!await _prefs.setString(_localDesignKey,raw))throw StateError('تعذر حفظ التصميم');\n      if(mounted)setState(()=>_remoteDesign=design);","await _commitUnifiedDesign(_unifiedDesign.importLocal(raw));")
+a=block.index("      AdminDesign? published;")
+b=block.index("      _lastDesignCheck=null;",a)
+block=block[:a]+"      await _commitUnifiedDesign(_unifiedDesign.select(false));\n"+block[b:]
+if '_localDesignKey' in block or 'setString(\'madrasati.admin.design.v1\'' in block:raise SystemExit('Legacy design write was not replaced')
+block+="""
+  Future<void> _commitUnifiedDesign(UnifiedReceiverSettings next)async{
+    final parsed=next.active==null?null:AdminDesign.parse(next.active!);
+    if(!await _prefs.setString(UnifiedReceiverSettings.key,next.encode()))throw StateError('تعذر حفظ الإعدادات');
+    if(mounted)setState((){_unifiedDesign=next;_remoteDesign=parsed;});
+  }
+  Future<void> _activateSavedDesign({bool undo=false})async{
+    if(_localDesignBusy||_designLoading||_appLocked||_presentation)return;
+    setState(()=>_localDesignBusy=true);
+    try{await _commitUnifiedDesign(undo?_unifiedDesign.undo():_unifiedDesign.select(true));}
+    catch(e){if(mounted)_message('تعذر استعادة التصميم: $e');}
+    finally{if(mounted)setState(()=>_localDesignBusy=false);}
+  }
+  Future<void> _exportUnifiedDesign({required bool encrypted})async{
+    if(_localDesignBusy||_designLoading||_appLocked||_presentation)return;
+    setState(()=>_localDesignBusy=true);
+    try{
+      final raw=_unifiedDesign.active;
+      if(raw==null){if(mounted)_message('استورد تصميماً أو طبّق تصميماً منشوراً أولاً');return;}
+      String? password;
+      if(encrypted){password=await backupPassword(_dialogContext,creating:true);if(password==null)return;}
+      if(!mounted||_appLocked||_presentation)return;
+      final bytes=await UnifiedReceiverSettings.export(raw,password:password);
+      if(!mounted||_appLocked||_presentation)return;
+      final path=await FilePicker.saveFile(fileName:'madrasati-design.${encrypted?'mdsb':'json'}',bytes:bytes);
+      if(mounted&&path!=null)_message('تم تصدير إعدادات التصميم');
+    }catch(e){if(mounted)_message('تعذر تصدير الإعدادات: $e');}
+    finally{if(mounted)setState(()=>_localDesignBusy=false);}
+  }
+"""
+s=s[:start]+block+s[end:]
+old="try{final raw=_prefs.getString(_localDesignKey)??_prefs.getString('madrasati.admin.design.v1');if(raw!=null)_remoteDesign=AdminDesign.parse(raw);}catch(_){}"
+new="_unifiedDesign=UnifiedReceiverSettings.load(_prefs.getString(UnifiedReceiverSettings.key),legacyLocal:_prefs.getString(UnifiedReceiverSettings.oldLocal),legacyPublished:_prefs.getString(UnifiedReceiverSettings.oldPublished));\n    _remoteDesign=_unifiedDesign.active==null?null:AdminDesign.parse(_unifiedDesign.active!);"
+if s.count(old)!=1:raise SystemExit('Unified design startup anchor changed')
+s=s.replace(old,new)
+s=s.replace("_prefs.containsKey(_localDesignKey)","_unifiedDesign.useLocal")
+old="           if(_unifiedDesign.useLocal)ListTile(leading:const Icon(Icons.restore),title:const Text('العودة إلى التصميم المنشور'),enabled:!_localDesignBusy,onTap:_localDesignBusy?null:_returnToPublishedDesign),"
+new=old+"""
+           if(!_unifiedDesign.useLocal&&_unifiedDesign.local!=null)ListTile(leading:const Icon(Icons.folder_open),title:const Text('استعادة التصميم المحلي المحفوظ'),enabled:!_localDesignBusy,onTap:()=>_activateSavedDesign()),
+           if(_unifiedDesign.previous!=null)ListTile(leading:const Icon(Icons.undo),title:const Text('استعادة التصميم السابق'),enabled:!_localDesignBusy,onTap:()=>_activateSavedDesign(undo:true)),
+           ListTile(leading:const Icon(Icons.upload_file),title:const Text('تصدير إعدادات JSON'),enabled:!_localDesignBusy,onTap:()=>_exportUnifiedDesign(encrypted:false)),
+           ListTile(leading:const Icon(Icons.lock_outline),title:const Text('تصدير إعدادات MDSB مشفرة'),enabled:!_localDesignBusy,onTap:()=>_exportUnifiedDesign(encrypted:true)),
+"""
+if s.count(old)!=1:raise SystemExit('Unified design settings UI anchor changed')
+s=s.replace(old,new)
+s=s.replace("import 'backup_cipher.dart';","import 'backup_cipher.dart';\nimport 'unified_receiver_settings.dart';")
+pending[p]=s
+
+# Ensure the canonical state itself is tested, including rollback and source isolation.
+pending['test/unified_receiver_settings_test.dart']="""import 'dart:convert';
+import 'package:flutter_test/flutter_test.dart';
+import '../lib/unified_receiver_settings.dart';
+String design(String title)=>jsonEncode({'schema':1,'cards':[{'id':'schedule','target':'schedule','title':title,'description':'','color':'#123456','icon':'calendar','visible':true}],'options':{'hero':true,'day':true,'metrics':true,'shortcuts':true,'descriptions':true,'decoration':true,'compact':false,'radius':20}});
+void main(){
+  test('local source persists and published refresh does not replace it',(){
+    final s=const UnifiedReceiverSettings().receive(design('published')).importLocal(design('local')).receive(design('updated'));
+    expect(jsonDecode(s.active!)['cards'][0]['title'],'local');
+    final restored=UnifiedReceiverSettings.load(s.encode());
+    expect(restored.active,s.active);
+    expect(jsonDecode(restored.select(false).active!)['cards'][0]['title'],'updated');
+    expect(restored.select(false).select(true).active,s.active);
+  });
+  test('undo restores previous local design and preserves publication',(){
+    final s=const UnifiedReceiverSettings().receive(design('published')).importLocal(design('one')).importLocal(design('two'));
+    expect(jsonDecode(s.undo().active!)['cards'][0]['title'],'one');
+    expect(s.undo().published,s.published);
+  });
+  test('legacy migration and invalid import retain a valid source',(){
+    final s=UnifiedReceiverSettings.load(null,legacyLocal:design('legacy'),legacyPublished:design('published'));
+    expect(s.useLocal,true);
+    expect(()=>s.importLocal('invalid'),throwsFormatException);
+    expect(jsonDecode(s.active!)['cards'][0]['title'],'legacy');
+  });
+  test('JSON and encrypted export round trip',()async{
+    final raw=design('school');
+    expect(await UnifiedReceiverSettings.decode(await UnifiedReceiverSettings.export(raw)),UnifiedReceiverSettings.validate(raw));
+    final bytes=await UnifiedReceiverSettings.export(raw,password:'strong-password-2026');
+    expect(await UnifiedReceiverSettings.decode(bytes,password:'strong-password-2026',encryptedExtension:true),UnifiedReceiverSettings.validate(raw));
+  });
+}
+"""
+
 for path,data in pending.items():
     dest=root/path
     dest.parent.mkdir(parents=True,exist_ok=True)
